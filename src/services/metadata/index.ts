@@ -181,6 +181,10 @@ export function ownerOf(archive: Archive, path: string) {
   return archive.datasets.find(item => item.paths.includes(path) && !item.missing?.includes(path))
 }
 
+export function availableDatasetPaths(item: Dataset, files: Snapshot['files']) {
+  return item.paths.filter(path => Object.hasOwn(files, path) && !item.missing?.includes(path))
+}
+
 export function transferFile(archive: Archive, targetId: string, path: string, replace?: string): Archive {
   const owner = ownerOf(archive, path)
   if (owner?.id === targetId) return archive

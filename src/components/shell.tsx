@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ChevronDown, ChevronRight, Database, FileSpreadsheet, Folder, FolderInput, FolderOpen, Home, Moon, RefreshCw, Search, Settings, Star, Sun, Tag, WandSparkles, X } from 'lucide-react'
 import { basename, isUnder, parent, saveSetting } from '../services/filesystem/local'
-import { ownerOf } from '../services/metadata'
+import { availableDatasetPaths, ownerOf } from '../services/metadata'
 import { initialize, refresh, report, requestRoot, selectFile, update, useArchive } from '../stores/archive'
 import { Button } from './ui'
 
@@ -65,8 +65,9 @@ export function Sidebar() {
     setExpanded(previous => ({ ...previous, ...ancestors }))
     setShowRoot(true)
   }, [selected])
-  const favorites = archive.datasets.filter(item => item.favorite).length
-  const tags = new Set(archive.datasets.flatMap(item => item.tags)).size
+  const listed = archive.datasets.filter(item => availableDatasetPaths(item, files).length)
+  const favorites = listed.filter(item => item.favorite).length
+  const tags = new Set(listed.flatMap(item => item.tags)).size
   const folders = new Map<string, string[]>()
   const children = new Map<string, string[]>()
   const counts = new Map<string, number>()
@@ -104,7 +105,7 @@ export function Sidebar() {
   }
   return <aside className="sidebar" aria-label="资料导航">
     <div className="sidebar-global">
-      {([{ id: 'all', label: '全部资料', count: archive.datasets.length, icon: Database },
+      {([{ id: 'all', label: '全部资料', count: listed.length, icon: Database },
         { id: 'favorites', label: '收藏', count: favorites, icon: Star },
         { id: 'tags', label: '标签', count: tags, icon: Tag }] as const).map(({ id, label, count, icon: Icon }) =>
         <button key={id} className={activeView === id ? 'sidebar-active' : ''} onClick={() => { visit(id); useArchive.getState().navigate('library') }}><Icon size={18} />{label}<small>{count}</small></button>)}
@@ -162,15 +163,17 @@ export function useShell() {
   useEffect(() => { document.documentElement.dataset.theme = theme }, [theme])
   useEffect(() => {
     void initialize()
-    let last = Date.now()
-    const focus = () => {
-      if (Date.now() - last < 2000) return
-      last = Date.now()
-      void refresh()
+    const refreshVisible = () => {
+      if (useArchive.getState().ready && document.visibilityState === 'visible') void refresh()
     }
     const hash = () => update({ page: location.hash === '#cleaning' ? 'cleaning' : 'library' })
-    window.addEventListener('focus', focus)
+    window.addEventListener('focus', refreshVisible)
+    document.addEventListener('visibilitychange', refreshVisible)
     window.addEventListener('hashchange', hash)
-    return () => { window.removeEventListener('focus', focus); window.removeEventListener('hashchange', hash) }
+    return () => {
+      window.removeEventListener('focus', refreshVisible)
+      document.removeEventListener('visibilitychange', refreshVisible)
+      window.removeEventListener('hashchange', hash)
+    }
   }, [])
 }

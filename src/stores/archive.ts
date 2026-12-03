@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import { loadDirectoryHandles, loadSetting, message, parent, saveDirectoryHandles, saveSetting,
   type DirectoryRegistry, type ImportedDirectory, type Snapshot } from '../services/filesystem/local'
-import { emptyArchive, ownerOf, readArchive, reconcile, saveArchive, type Archive } from '../services/metadata'
+import { availableDatasetPaths, emptyArchive, ownerOf, readArchive, reconcile, saveArchive, type Archive, type Dataset } from '../services/metadata'
 import { scan } from '../services/filesystem/local'
 
 type View = 'all' | 'favorites' | 'tags' | 'directory'
@@ -18,6 +18,7 @@ interface State extends Snapshot {
   archive: Archive
   page: Page
   activeView: View
+  fileStatus: 'available' | 'missing'
   browseDirectory: string
   selectedDatasetId: string
   selectedFileId: string
@@ -35,20 +36,29 @@ interface State extends Snapshot {
   navigate: (page: Page) => void
 }
 const atPage = (): Page => location.hash === '#cleaning' ? 'cleaning' : 'library'
+
+function chooseDatasetFile(item: Dataset | undefined, files: Snapshot['files'], preferred?: string) {
+  if (!item) return ''
+  const paths = availableDatasetPaths(item, files)
+  if (preferred && paths.includes(preferred)) return preferred
+  return paths.includes(item.primary) ? item.primary : paths[0] ?? ''
+}
+
 export const useArchive = create<State>((set, get) => ({
   archive: emptyArchive(), files: {}, dirs: [''], importedDirectories: [], activeRootId: '',
   rootRevision: 0, permission: false, busy: false, ready: false, error: '',
-  page: atPage(), activeView: 'all', browseDirectory: '', selectedDatasetId: '', selectedFileId: '', activeSheet: '',
+  page: atPage(), activeView: 'all', fileStatus: 'available', browseDirectory: '', selectedDatasetId: '', selectedFileId: '', activeSheet: '',
   header: 0, detail: false, query: '', tag: '', layout: 'grid', theme: 'light', dirty: false, executing: false,
-  visit: (activeView, browseDirectory = '') => set({ activeView, browseDirectory, tag: '' }),
+  visit: (activeView, browseDirectory = '') => set({ activeView, browseDirectory, fileStatus: 'available', tag: '' }),
   select: (selectedDatasetId, path, inTree) => {
     const state = get()
     const item = state.archive.datasets.find(dataset => dataset.id === selectedDatasetId)
-    const selectedFileId = path ?? item?.primary ?? ''
+    if (!item) return
+    const selectedFileId = chooseDatasetFile(item, state.files, path)
     const changed = selectedFileId !== state.selectedFileId
     if (changed && !allowSwitch()) return
     set({
-      selectedDatasetId, selectedFileId, detail: true,
+      selectedDatasetId, selectedFileId, detail: true, fileStatus: selectedFileId ? 'available' : 'missing',
       ...(changed ? { activeSheet: '', header: 0, dirty: false } : {}),
       ...(inTree ? { activeView: 'directory', browseDirectory: parent(selectedFileId), tag: '', query: '' } : {}),
     })
@@ -81,9 +91,7 @@ let handles: Record<string, FileSystemFileHandle> = Object.create(null)
 function syncSelection(snapshot: Snapshot, archive: Archive) {
   const state = current()
   const dataset = archive.datasets.find(item => item.id === state.selectedDatasetId)
-  let selectedFileId = state.selectedFileId
-  if (dataset && !dataset.paths.includes(selectedFileId)) selectedFileId = dataset.primary
-  if (!dataset) selectedFileId = ''
+  const selectedFileId = chooseDatasetFile(dataset, snapshot.files, state.selectedFileId)
   let browseDirectory = state.browseDirectory
   while (!snapshot.dirs.includes(browseDirectory) && browseDirectory) browseDirectory = parent(browseDirectory)
   update({ ...snapshot, archive, browseDirectory, selectedDatasetId: dataset?.id ?? '', selectedFileId,
@@ -171,7 +179,7 @@ export async function requestRoot(pick: boolean, directoryId = current().activeR
       await saveSetting('directories', { activeId: id, entries: nextEntries })
       if (changed) {
         update({ rootRevision: current().rootRevision + 1, files: {}, dirs: [''], archive: emptyArchive(), selectedDatasetId: '', selectedFileId: '', activeSheet: '', header: 0,
-          detail: false, dirty: false, activeView: 'all', browseDirectory: '', query: '', tag: '' })
+          detail: false, dirty: false, activeView: 'all', fileStatus: 'available', browseDirectory: '', query: '', tag: '' })
       }
       update({ root, activeRootId: id, importedDirectories: nextEntries })
       await applyDirectory(id, data)

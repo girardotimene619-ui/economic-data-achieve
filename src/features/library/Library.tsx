@@ -3,7 +3,7 @@ import { BarChart3, Database, ExternalLink, FileSpreadsheet, FileText, Filter, F
 import { Breadcrumb, ConnectPanel } from '../../components/shell'
 import { Button, PanelTitle } from '../../components/ui'
 import { basename, extension, fileSize, isUnder, parent, saveSetting } from '../../services/filesystem/local'
-import { fields, newDataset, ownerOf, transferFile, type Dataset, type MetadataField } from '../../services/metadata'
+import { availableDatasetPaths, fields, newDataset, ownerOf, transferFile, type Dataset, type MetadataField } from '../../services/metadata'
 import { allowSwitch, mutate, report, selectFile, update, useArchive } from '../../stores/archive'
 
 const compare = new Intl.Collator('zh-CN', { numeric: true }).compare
@@ -18,27 +18,37 @@ function Favorite({ item }: { item: Dataset }) {
 
 export function Library({ preview }: { preview?: (item: Dataset) => ReactNode }) {
   const state = useArchive()
-  const { archive, files, dirs, activeView, browseDirectory, selectedDatasetId, selectedFileId, detail, layout, permission, query, tag, visit, select } = state
+  const { archive, files, dirs, activeView, fileStatus, browseDirectory, selectedDatasetId, selectedFileId, detail, layout, permission, query, tag, visit, select } = state
   const [sort, setSort] = useState('recent')
   const [filterOpen, setFilterOpen] = useState(false)
-  const selected = archive.datasets.find(item => item.id === selectedDatasetId)
   const directory = activeView === 'directory' ? browseDirectory : ''
   const children = dirs.filter(path => path && parent(path) === directory)
-  const tags = [...new Set(archive.datasets.flatMap(item => item.tags))].sort(compare)
+  const entries = archive.datasets.map(item => ({ item, paths: availableDatasetPaths(item, files) }))
+  const available = entries.filter(entry => entry.paths.length > 0)
+  const source = fileStatus === 'available' ? available : entries.filter(entry => entry.paths.length === 0)
+  const selected = source.find(({ item }) => item.id === selectedDatasetId)?.item
+  const tags = [...new Set(source.flatMap(({ item }) => item.tags))].sort(compare)
   const term = query.trim().toLocaleLowerCase()
-  const modified = (item: Dataset) => Math.max(0, ...item.paths.filter(p => !item.missing?.includes(p)).map(p => files[p]?.modified ?? 0))
-  const matching = (item: Dataset, location: string, tagFilter = tag) =>
-    (activeView !== 'favorites' || item.favorite) && (activeView !== 'tags' || item.tags.length > 0) &&
-    (!tagFilter || item.tags.includes(tagFilter)) && (!location || item.paths.some(path => isUnder(path, location))) &&
-    (!term || [item.title, ...item.paths, ...item.tags, ...Object.values(item.metadata)].some(value => value.toLocaleLowerCase().includes(term)))
-  const items = archive.datasets.filter(item => matching(item, directory)).sort((a, b) => sort === 'name'
-    ? compare(a.title, b.title) : (sort === 'oldest' ? modified(a) - modified(b) : modified(b) - modified(a)) || compare(a.title, b.title))
+  const modified = (paths: string[]) => paths.reduce((latest, path) => Math.max(latest, files[path].modified), 0)
+  const matching = (entry: typeof entries[number], location: string, tagFilter = tag) => {
+    const { item } = entry
+    const paths = entry.paths.length ? entry.paths : item.paths
+    return (activeView !== 'favorites' || item.favorite) && (activeView !== 'tags' || item.tags.length > 0) &&
+      (!tagFilter || item.tags.includes(tagFilter)) && (!location || paths.some(path => isUnder(path, location))) &&
+      (!term || [item.title, ...paths, ...item.tags, ...Object.values(item.metadata)].some(value => value.toLocaleLowerCase().includes(term)))
+  }
+  const items = source.filter(entry => matching(entry, directory)).sort((a, b) => {
+    const byTitle = compare(a.item.title, b.item.title)
+    if (sort === 'name') return byTitle
+    const delta = modified(b.paths) - modified(a.paths)
+    return (sort === 'oldest' ? -delta : delta) || byTitle
+  })
   const heading = activeView === 'directory' ? basename(directory) || state.root?.name || '本地文件夹' :
     activeView === 'favorites' ? '收藏' : activeView === 'tags' ? '标签' : '全部资料'
   if (!permission) return <main className="panel library-main"><ConnectPanel /></main>
   return <div className={'library-layout ' + (detail && selected ? 'with-detail' : '')}>
     <main className="panel library-main">
-      <Breadcrumb file={selectedFileId} directory={directory} />
+      <Breadcrumb file={selected ? selectedFileId : ''} directory={directory} />
       <div className="library-heading">
         <div className="headline-icon"><BarChart3 size={28} /></div><h1>{heading}</h1>
         <div className="segmented">{(['grid', 'list'] as const).map(mode => <Button key={mode} variant={mode === layout ? 'active' : 'ghost'} aria-label={mode === 'grid' ? '网格视图' : '列表视图'}
@@ -46,29 +56,34 @@ export function Library({ preview }: { preview?: (item: Dataset) => ReactNode })
       </div>
       <div className="library-filters">
         <div className="pills">
-          <Button variant={!tag ? 'active' : 'outline'} onClick={() => update({ tag: '' })}>全部 <small>{archive.datasets.filter(item => matching(item, directory, '')).length}</small></Button>
-          {activeView !== 'favorites' && activeView !== 'tags' && children.map(path => <Button key={path} onClick={() => visit('directory', path)}>{basename(path)} <small>{archive.datasets.filter(item => matching(item, path)).length}</small></Button>)}
+          <Button variant={!tag && fileStatus === 'available' ? 'active' : 'outline'} onClick={() => update({ tag: '', fileStatus: 'available' })}>全部 <small>{available.filter(entry => matching(entry, directory, '')).length}</small></Button>
+          {activeView !== 'favorites' && activeView !== 'tags' && children.map(path => <Button key={path} onClick={() => visit('directory', path)}>{basename(path)} <small>{available.filter(entry => matching(entry, path, '')).length}</small></Button>)}
           {activeView === 'tags' && tags.map(value => <Button key={value} variant={tag === value ? 'active' : 'outline'} onClick={() => update({ tag: tag === value ? '' : value })}>{value}</Button>)}
         </div>
         <label className="sort"><span>排序</span><select aria-label="排序" value={sort} onChange={event => setSort(event.target.value)}><option value="recent">更新时间 ↓</option><option value="oldest">更新时间 ↑</option><option value="name">标题</option></select></label>
-        <Button variant={filterOpen ? 'active' : 'outline'} aria-expanded={filterOpen} onClick={() => setFilterOpen(!filterOpen)}><Filter size={16} />筛选</Button>
+        <Button variant={filterOpen || fileStatus === 'missing' ? 'active' : 'outline'} aria-expanded={filterOpen} onClick={() => setFilterOpen(!filterOpen)}><Filter size={16} />筛选</Button>
       </div>
       {filterOpen && <div className="filter-row">
         {children.length > 0 && <label>子目录<select value="" onChange={event => visit('directory', event.target.value)}><option value="">当前目录</option>{children.map(path => <option key={path} value={path}>{basename(path)}</option>)}</select></label>}
+        <label>文件状态<select value={fileStatus} onChange={event => update({ fileStatus: event.target.value === 'missing' ? 'missing' : 'available', tag: '' })}>
+          <option value="available">有可用文件</option><option value="missing">失联资料</option>
+        </select></label>
         <label>标签<select value={tag} onChange={event => update({ tag: event.target.value })}><option value="">全部</option>{tags.map(value => <option key={value}>{value}</option>)}</select></label>
       </div>}
       {items.length ? <div className={'dataset-cards ' + layout}>
-        {items.map(item => {
-          const count = item.paths.filter(path => files[path] && !item.missing?.includes(path)).length
+        {items.map(({ item, paths }) => {
           return <article key={item.id} className={'dataset-card ' + (item.id === selectedDatasetId ? 'card-selected' : '')}>
             <button className="card-body" onClick={() => select(item.id)} title={item.title}>
               <strong>{item.title}</strong>
-              <span><Folder size={17} />{count} 个文件 <i>·</i> {date(modified(item))}{item.missing?.length ? <em>有失联文件</em> : null}</span>
+              <span><Folder size={17} />{paths.length} 个文件 <i>·</i> {date(modified(paths))}{item.missing?.length ? <em>有失联文件</em> : null}</span>
             </button>
             <Favorite item={item} />
           </article>
         })}
-      </div> : <div className="empty-state compact"><div className="empty-icon"><Database size={28} /></div><h2>{term || tag ? '没有匹配的资料' : '这里还没有资料'}</h2><p>{term || tag ? '试试其他关键词或清除筛选。' : '通过系统文件管理器整理文件后，刷新目录即可查看。'}</p></div>}
+      </div> : <div className="empty-state compact"><div className="empty-icon"><Database size={28} /></div>
+        <h2>{term || tag ? '没有匹配的资料' : fileStatus === 'missing' ? '没有失联资料' : '这里还没有资料'}</h2>
+        {fileStatus === 'available' && <p>{term || tag ? '试试其他关键词或清除筛选。' : '通过系统文件管理器整理文件后，刷新目录即可查看。'}</p>}
+      </div>}
     </main>
     {detail && selected && <Details key={selected.id} item={selected} preview={preview?.(selected)} />}
   </div>
@@ -102,13 +117,14 @@ function Editable({ label, value, onSave, type = 'text', options, children }: {
 
 function Details({ item, preview }: { item: Dataset; preview?: ReactNode }) {
   const { files, archive, selectedFileId, select, navigate } = useArchive()
-  const [tab, setTab] = useState('info')
+  const paths = availableDatasetPaths(item, files)
+  const [tab, setTab] = useState(paths.length ? 'info' : 'files')
   const [tag, setTag] = useState('')
   const [related, setRelated] = useState('')
   const [linkPath, setLinkPath] = useState('')
   const [replace, setReplace] = useState('')
-  const formats = [...new Set(item.paths.filter(path => files[path] && !item.missing?.includes(path)).map(extension).filter(Boolean))]
-  const count = item.paths.filter(path => files[path] && !item.missing?.includes(path)).length
+  const formats = [...new Set(paths.map(extension).filter(Boolean))]
+  const count = paths.length
   const link = item.metadata.link ?? ''
   const official = /^https?:\/\//i.test(link)
   const candidates = Object.keys(files).filter(path => ownerOf(archive, path)?.id !== item.id).sort(compare)
