@@ -1,6 +1,7 @@
 import { clean, type Rules } from '../engines/cleaning/clean'
 import { chartData, chartIndicators } from '../services/tabular/chart'
 import type { ChartConfig } from '../services/metadata'
+import { searchRows, type RowSearch } from '../services/tabular/rows'
 import { makeTable, openBook, serialize, summarize, type Book, type Sheet, type Table } from '../services/tabular/table'
 
 export interface WorkerTasks {
@@ -10,6 +11,7 @@ export interface WorkerTasks {
   export: { input: { rules: Rules; header: number; format: 'csv' | 'xlsx'; bom: boolean }; output: Blob }
   chart: { input: ChartConfig; output: ReturnType<typeof chartData> }
   chartIndicators: { input: number; output: ReturnType<typeof chartIndicators> }
+  rows: { input: RowSearch; output: ReturnType<typeof searchRows> }
 }
 type Request = { [K in keyof WorkerTasks]: { id: number; method: K; payload: WorkerTasks[K]['input'] } }[keyof WorkerTasks]
 let book: Book
@@ -28,6 +30,7 @@ async function execute(request: Request) {
   }
   if (request.method === 'chart') return chartData(table, request.payload)
   if (request.method === 'chartIndicators') return chartIndicators(table, request.payload)
+  if (request.method === 'rows') return searchRows(table, request.payload)
   const { rules, header } = request.payload
   const result = clean(table, rules, header, request.method === 'clean' ? 10 : Infinity)
   if (request.method === 'export') {

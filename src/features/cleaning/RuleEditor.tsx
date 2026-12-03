@@ -55,7 +55,7 @@ export function RuleEditor({ fields, rules, onChange, disabled }: { fields: Colu
     <div className="rule-box">
       <div className="between"><PanelTitle icon={<Filter size={16} />}>筛选条件</PanelTitle>
         <Button variant="active" disabled={!fields.length} onClick={() => onChange({ ...rules, filters: [...filters, { column: fields[0].id, operator: 'eq', value: '' }] })}><Plus size={14} />添加条件</Button></div>
-      <p className="muted">{filters.length ? '同时满足全部条件（AND）' : '保留所有行'}</p>
+      <p className="muted">{filters.length ? '同时满足全部条件（AND）' : '无附加筛选条件'}</p>
       {filters.map((rule, index) => <div className="rule-line filter-line" key={index}>
         <select aria-label={`筛选字段 ${index + 1}`} value={rule.column} onChange={event => onChange({ ...rules, filters: filters.map((value, i) => i === index ? { ...value, column: Number(event.target.value) } : value) })}><ColumnOptions fields={fields} /></select>
         <select aria-label={`运算符 ${index + 1}`} value={rule.operator} onChange={event => onChange({ ...rules, filters: filters.map((value, i) => i === index ? { ...value, operator: event.target.value as Operator } : value) })}>{Object.entries(operators).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select>
@@ -66,9 +66,10 @@ export function RuleEditor({ fields, rules, onChange, disabled }: { fields: Colu
   </fieldset>
 }
 
-export function RuleSummary({ rules, fields }: { rules: Rules; fields: Column[] }) {
+export function RuleSummary({ rules, fields, rowCount }: { rules: Rules; fields: Column[]; rowCount: number }) {
   const scope = (ids: number[]) => ids.length ? ids.map(id => fields.find(field => field.id === id)?.label ?? id).join('、') : '全部字段'
   return <ul className="rule-summary">
+    {rules.rows && <li><Filter size={15} />手动选行 · {rules.rows.mode === 'include' ? rules.rows.indices.length : rowCount - rules.rows.indices.length} / {rowCount}</li>}
     <li><Settings2 size={15} />缺失值处理 · {rules.missing.mode === 'keep' ? '保留' : rules.missing.mode === 'remove' ? `删除行（${scope(rules.missing.columns)}）` : `填充「${rules.missing.value}」（${scope(rules.missing.columns)}）`}</li>
     <li><Copy size={15} />重复行处理 · {rules.duplicates.enabled ? `去重（${scope(rules.duplicates.columns)}）` : '保留'}</li>
     <li><Type size={15} />类型转换 · {rules.conversions.length ? rules.conversions.map(rule => `${scope([rule.column])} → ${typeLabels[rule.type]}`).join('、') : '无'}</li>

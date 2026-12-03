@@ -6,15 +6,20 @@ export const operators = {
 }
 export type Operator = keyof typeof operators
 export interface FilterRule { column: number; operator: Operator; value: string }
+export interface RowSelection {
+  mode: 'include' | 'exclude'
+  indices: number[]
+}
 export interface Rules {
   columns: number[]
+  rows?: RowSelection
   missing: { mode: 'keep' | 'fill' | 'remove'; columns: number[]; value: string }
   duplicates: { enabled: boolean; columns: number[] }
   conversions: { column: number; type: Conversion }[]
   filters: FilterRule[]
 }
 
-export const processingOrder = ['解析与表头确认', '缺失值处理', '类型转换', '去重', '筛选', '输出字段投影']
+export const processingOrder = ['解析与表头确认', '手动选行', '缺失值处理', '类型转换', '去重', '条件筛选', '输出字段投影']
 export const defaultRules = (columns: number[]): Rules => ({
   columns, missing: { mode: 'keep', columns: [], value: '' }, duplicates: { enabled: false, columns: [] }, conversions: [], filters: [],
 })
@@ -66,6 +71,11 @@ export function clean(table: Table, rules: Rules, header = 0, retain = Infinity)
   }
   if (!rules.columns.length) throw new Error('请至少勾选一个输出字段。')
   if (rules.missing.mode === 'fill' && isMissing(rules.missing.value)) throw new Error('请填写非空的缺失值替代内容。')
+  const rowIndices = new Set(rules.rows?.indices)
+  if (rules.rows?.indices.some(index => !Number.isSafeInteger(index) || index < 0 || index >= table.rows.length)) {
+    throw new Error('行筛选引用了当前工作表中不存在的行。')
+  }
+  const includeRows = rules.rows?.mode === 'include'
   const output = rules.columns.map(position)
   const missing = (rules.missing.columns.length ? rules.missing.columns : all).map(position)
   const dedupe = (rules.duplicates.columns.length ? rules.duplicates.columns : all).map(position)
@@ -74,11 +84,15 @@ export function clean(table: Table, rules: Rules, header = 0, retain = Infinity)
     const index = position(rule.column)
     return { index, match: comparator(rule, conversions.get(index) ?? table.columns[index].type, table.columns[index].label) }
   })
-  const stats = { filled: 0, missingRemoved: 0, converted: 0, duplicateRemoved: 0, filtered: 0 }
+  const stats = { unselected: 0, filled: 0, missingRemoved: 0, converted: 0, duplicateRemoved: 0, filtered: 0 }
   const seen = new Set<string>()
   const rows: Cell[][] = []
   let rowCount = 0
   for (const [index, input] of table.rows.entries()) {
+    if (rowIndices.has(index) !== includeRows) {
+      stats.unselected++
+      continue
+    }
     if (rules.missing.mode === 'remove' && missing.some(column => isMissing(input[column]))) {
       stats.missingRemoved++
       continue

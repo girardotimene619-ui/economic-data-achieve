@@ -11,6 +11,7 @@ import { supported, typeLabels } from '../../services/tabular/table'
 import type { TableSession } from '../../services/tabular/useTable'
 import { exclusive, report, synchronize, update, useArchive } from '../../stores/archive'
 import type { WorkerTasks } from '../../workers/table.worker'
+import { RowFilter } from './RowFilter'
 import { RuleEditor, RuleSummary } from './RuleEditor'
 
 type Preview = WorkerTasks['clean']['output']
@@ -24,6 +25,7 @@ export function Cleaning({ session }: { session: TableSession }) {
   const [destination, setDestination] = useState<{ key: string; path: string }>()
   const [encoding, setEncoding] = useState<{ key: string; bom: boolean }>()
   const [fieldSearch, setFieldSearch] = useState('')
+  const [scope, setScope] = useState<'columns' | 'rows'>('columns')
   const [preview, setPreview] = useState<{ key: string; value?: Preview; error?: string }>()
   const [targetState, setTargetState] = useState<{ key: string; error?: string }>()
   const [status, setStatus] = useState<{ key: string; value: Status }>()
@@ -47,6 +49,7 @@ export function Cleaning({ session }: { session: TableSession }) {
     setDraft(undefined)
     baseline.current = undefined
     setFieldSearch('')
+    setScope('columns')
     update({ dirty: false })
   }, [session.token])
 
@@ -164,15 +167,26 @@ export function Cleaning({ session }: { session: TableSession }) {
         <strong className="control-label">数据文件</strong>
         <div className="source-file"><FileSpreadsheet size={23} /><span><strong>{file.name}</strong><small>{fileSize(file.size)}</small></span></div>
         <TableControls session={session} guard disabled={executing} />
-        <strong className="control-label">字段列表（{columns?.length ?? 0}）</strong>
-        <label className="field-search"><Search size={17} /><input aria-label="搜索字段" placeholder="搜索字段…" value={fieldSearch} onChange={event => setFieldSearch(event.target.value)} /></label>
+        <div className="field-scope" role="group" aria-label="输出范围">
+          <Button variant={scope === 'columns' ? 'active' : 'ghost'} aria-pressed={scope === 'columns'} onClick={() => setScope('columns')}>
+            字段列表（{columns?.length ?? 0}）
+          </Button>
+          <Button variant={scope === 'rows' ? 'active' : 'ghost'} aria-pressed={scope === 'rows'} disabled={!session.data} onClick={() => setScope('rows')}>
+            行筛选
+          </Button>
+        </div>
         {session.loading && <p className="muted" role="status">正在读取工作表…</p>}
-        <div className="field-list">{columns?.filter(column => column.label.toLocaleLowerCase().includes(fieldSearch.trim().toLocaleLowerCase())).map(column =>
-          <label key={column.id}><input type="checkbox" disabled={executing} checked={rules.columns.includes(column.id)}
-            onChange={event => {
-              const checked = event.target.checked
-              setRules({ ...rules, columns: columns.filter(value => value.id === column.id ? checked : rules.columns.includes(value.id)).map(value => value.id) })
-            }} /><span>{column.label}</span><small className="tag-pill">{typeLabels[column.type]}</small></label>)}</div>
+        {scope === 'columns' && <>
+          <label className="field-search"><Search size={17} /><input aria-label="搜索字段" placeholder="搜索字段…" value={fieldSearch} onChange={event => setFieldSearch(event.target.value)} /></label>
+          <div className="field-list">{columns?.filter(column => column.label.toLocaleLowerCase().includes(fieldSearch.trim().toLocaleLowerCase())).map(column =>
+            <label key={column.id}><input type="checkbox" disabled={executing} checked={rules.columns.includes(column.id)}
+              onChange={event => {
+                const checked = event.target.checked
+                setRules({ ...rules, columns: columns.filter(value => value.id === column.id ? checked : rules.columns.includes(value.id)).map(value => value.id) })
+              }} /><span>{column.label}</span><small className="tag-pill">{typeLabels[column.type]}</small></label>)}</div>
+        </>}
+        {scope === 'rows' && session.data && <RowFilter key={session.token} session={session} rowCount={session.data.rowCount}
+          selection={rules.rows} onChange={rows => setRules({ ...rules, rows })} disabled={executing} />}
       </section>
       <section className="panel clean-configuration">
         <PanelTitle icon={<Focus size={20} />}>清洗配置</PanelTitle>
@@ -185,13 +199,13 @@ export function Cleaning({ session }: { session: TableSession }) {
           <section><div className="between"><h4><FileSpreadsheet size={14} />清洗后数据（前 10 行）</h4>{after && <small>共 {after.preview.rowCount} 行 × {after.preview.columns.length} 列</small>}</div>
             {after ? <DataGrid table={after.preview} label="清洗后数据" /> : <p className={ruleError ? 'form-error' : 'muted'}>{ruleError || '等待清洗预览。'}</p>}</section>
         </div>
-        {stats && <p className="rule-impact" role="status">填充 {stats.filled} 个 · 转换 {stats.converted} 个 · 缺失删除 {stats.missingRemoved} 行 · 去重 {stats.duplicateRemoved} 行 · 筛除 {stats.filtered} 行</p>}
+        {stats && <p className="rule-impact" role="status">{stats.unselected > 0 && `未勾选 ${stats.unselected} 行 · `}填充 {stats.filled} 个 · 转换 {stats.converted} 个 · 缺失删除 {stats.missingRemoved} 行 · 去重 {stats.duplicateRemoved} 行 · 筛除 {stats.filtered} 行</p>}
       </section>
       <aside className="panel clean-workflow">
         <PanelTitle icon={<Focus size={20} />}>清洗工作流</PanelTitle>
         <ol className="workflow-list">
           <li><CheckCircle2 /><div><strong>1　选择数据文件</strong><p>{file.path}</p></div></li>
-          <li>{after ? <CheckCircle2 /> : <Circle />}<div><strong>2　配置清洗规则</strong><RuleSummary rules={rules} fields={columns ?? []} /></div></li>
+          <li>{after ? <CheckCircle2 /> : <Circle />}<div><strong>2　配置清洗规则</strong><RuleSummary rules={rules} fields={columns ?? []} rowCount={session.data?.rowCount ?? 0} /></div></li>
           <li>{shownStatus?.kind === 'success' ? <CheckCircle2 /> : <Circle />}<div><strong>3　执行并保存</strong></div></li>
         </ol>
         <div className="save-directory">
