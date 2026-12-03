@@ -19,8 +19,12 @@ async function openFixture(page: Page) {
     const grant = () => localStorage.getItem('deny-test-permission') === 'yes' ? 'denied' : 'granted'
     Object.defineProperty(FileSystemHandle.prototype, 'queryPermission', { value: async () => grant(), configurable: true })
     Object.defineProperty(FileSystemHandle.prototype, 'requestPermission', { value: async () => grant(), configurable: true })
-    const root = async () => (await navigator.storage.getDirectory()).getDirectoryHandle('经济资料', { create: true })
-    window.showDirectoryPicker = root
+    const root = async () => (await navigator.storage.getDirectory())
+      .getDirectoryHandle(sessionStorage.getItem('fixture-root') ?? '经济资料', { create: true })
+    window.showDirectoryPicker = async () => {
+      if (sessionStorage.getItem('cancel-picker') === 'yes') throw new DOMException('Picker canceled', 'AbortError')
+      return root()
+    }
     async function directory(parts: string[]) {
       let current = await root()
       for (const part of parts) current = await current.getDirectoryHandle(part, { create: true })
@@ -56,6 +60,34 @@ async function openFixture(page: Page) {
   await page.goto('/')
   await expect(page.getByRole('button', { name: '选择本地文件夹' })).toBeVisible()
 }
+
+test('导入后可从侧栏切换根目录，取消选择保留当前目录', async ({ page }) => {
+  await openFixture(page)
+  await page.evaluate(() => window.fixture.put('原目录资料.txt', '原目录'))
+  const sidebar = page.getByRole('complementary', { name: '资料导航' })
+  const importDirectory = sidebar.getByRole('button', { name: '导入本地目录' })
+  await importDirectory.click()
+  await expect(sidebar.getByRole('button', { name: '原目录资料.txt' })).toBeVisible()
+  await sidebar.getByRole('button', { name: '收起本地文件夹' }).click()
+  await expect(importDirectory).toBeVisible()
+
+  await page.evaluate(async () => {
+    sessionStorage.setItem('fixture-root', '新资料目录')
+    await window.fixture.put('新目录资料.txt', '新目录')
+  })
+  await importDirectory.click()
+  await expect(sidebar.getByRole('button', { name: '新资料目录', exact: true })).toBeVisible()
+  await expect(sidebar.getByRole('button', { name: '新目录资料.txt' })).toBeVisible()
+  await expect(page.getByRole('button', { name: /^原目录资料 / })).toHaveCount(0)
+
+  await page.evaluate(() => sessionStorage.setItem('cancel-picker', 'yes'))
+  await importDirectory.click()
+  await expect(sidebar.getByRole('button', { name: '新目录资料.txt' })).toBeVisible()
+  await page.reload()
+  await expect(sidebar.getByRole('button', { name: '新目录资料.txt' })).toBeVisible()
+  await page.getByRole('button', { name: '数据清洗', exact: true }).click()
+  await expect(importDirectory).toBeEnabled()
+})
 
 test('编辑、收藏、检索、图表导出、完整清洗与刷新恢复', async ({ page }, info) => {
   const original = '年份,数值,地区\n' + Array.from({ length: 14 }, (_, index) => `${2000 + index},${index === 0 ? '' : index},东部`).join('\n') + '\n'

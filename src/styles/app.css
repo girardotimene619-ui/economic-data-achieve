@@ -87,6 +87,7 @@ textarea { min-height: 72px; resize: vertical; }
 .tree-heading, .tree-row { display: flex; align-items: center; border-radius: 8px; }
 .tree-heading { min-height: 33px; font-weight: 750; }
 .tree-heading .button { margin-left: auto; }
+.sidebar .import-directory { margin: 2px 0 6px; width: 100%; justify-content: flex-start; padding-inline: 10px; font-weight: 650; }
 .tree-toggle { display: grid; place-items: center; flex: 0 0 23px; min-height: 29px; }
 .tree-toggle svg { width: 15px; height: 15px; }
 .tree-entry, .tree-file { display: flex; align-items: center; gap: 8px; padding: 3px 7px 3px 0; min-height: 29px; min-width: 0; flex: 1; text-align: left; border-radius: 7px; }

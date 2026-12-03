@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { ChevronDown, ChevronRight, Database, FileSpreadsheet, Folder, FolderOpen, Home, Moon, RefreshCw, Search, Settings, Star, Sun, Tag, WandSparkles, X } from 'lucide-react'
+import { ChevronDown, ChevronRight, Database, FileSpreadsheet, Folder, FolderInput, FolderOpen, Home, Moon, RefreshCw, Search, Settings, Star, Sun, Tag, WandSparkles, X } from 'lucide-react'
 import { basename, isUnder, parent, saveSetting } from '../services/filesystem/local'
 import { ownerOf } from '../services/metadata'
 import { initialize, refresh, report, requestRoot, selectFile, update, useArchive } from '../stores/archive'
@@ -49,10 +49,14 @@ export function Topbar() {
 }
 
 export function Sidebar() {
-  const { archive, files, dirs, root, permission, busy, activeView, browseDirectory, selectedFileId, selectedDatasetId, visit } = useArchive()
+  const { archive, files, dirs, root, rootRevision, permission, ready, busy, executing, activeView, browseDirectory, selectedFileId, selectedDatasetId, visit } = useArchive()
   const [expanded, setExpanded] = useState<Record<string, boolean>>({})
   const [showRoot, setShowRoot] = useState(true)
   const selected = selectedFileId && ownerOf(archive, selectedFileId)?.id === selectedDatasetId ? selectedFileId : ''
+  useEffect(() => {
+    setExpanded({})
+    setShowRoot(true)
+  }, [rootRevision])
   useEffect(() => {
     if (!selected) return
     const ancestors: Record<string, boolean> = {}
@@ -104,6 +108,8 @@ export function Sidebar() {
       <button onClick={() => { visit('directory'); setShowRoot(true) }}>本地文件夹</button>
       {permission && <Button variant="ghost" aria-label="刷新目录" disabled={busy} onClick={() => void refresh()}><RefreshCw size={14} /></Button>}
     </div>
+    <Button className="import-directory" variant="active" disabled={!ready || busy || executing}
+      onClick={() => void requestRoot(true)}><FolderInput size={16} />导入本地目录</Button>
     {showRoot && (root && permission ? <div className="tree"><button className={'root-name ' + (activeView === 'directory' && !browseDirectory ? 'current-directory' : '')} onClick={() => visit('directory')}><FolderOpen size={17} />{root.name}</button>{branch('', 0)}</div> : <p className="sidebar-empty">{root ? '需要重新授权' : '尚未连接本地目录'}</p>)}
   </aside>
 }
