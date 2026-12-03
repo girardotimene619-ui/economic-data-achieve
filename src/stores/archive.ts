@@ -90,6 +90,16 @@ export function exclusive<T>(task: () => Promise<T>): Promise<T> {
 }
 
 let handles: Record<string, FileSystemFileHandle> = Object.create(null)
+
+function resetDirectoryView(): Partial<State> {
+  handles = Object.create(null)
+  return {
+    rootRevision: current().rootRevision + 1, files: {}, dirs: [''], archive: emptyArchive(), selectedDatasetId: '',
+    selectedFileId: '', activeSheet: '', header: 0, detail: false, dirty: false, activeView: 'all',
+    fileStatus: 'available', browseDirectory: '', query: '', tag: '',
+  }
+}
+
 function syncSelection(snapshot: Snapshot, archive: Archive) {
   const state = current()
   const dataset = archive.datasets.find(item => item.id === state.selectedDatasetId)
@@ -100,14 +110,17 @@ function syncSelection(snapshot: Snapshot, archive: Archive) {
     detail: state.detail && !!dataset, ...(selectedFileId !== state.selectedFileId ? { activeSheet: '', header: 0, dirty: false } : {}) })
 }
 
-async function readDirectory(id: string, root: FileSystemDirectoryHandle, remembered: Record<string, FileSystemFileHandle>, change?: (archive: Archive) => Archive) {
+async function readDirectory(id: string, root: FileSystemDirectoryHandle, remembered: Record<string, FileSystemFileHandle>, options?: {
+  change?: (archive: Archive) => Archive
+  restore?: boolean
+}) {
   if (await root.queryPermission({ mode: 'readwrite' }) !== 'granted') throw new DOMException('Permission required', 'NotAllowedError')
   const project = current().indexFolder
   const { archive, warning, needsSave } = await loadCatalog(id, root, project)
   const snapshot = await scan(root)
   const scanned = await reconcile(archive, snapshot, remembered, handle => root.resolve(handle))
-  const next = change ? change(scanned) : scanned
-  const saveWarning = needsSave || next !== archive ? await saveCatalog(id, next, project) : ''
+  const next = options?.change ? options.change(scanned) : scanned
+  const saveWarning = needsSave || next !== archive || (options?.restore && project) ? await saveCatalog(id, next, project) : ''
   return { snapshot, next, warning: warning + saveWarning }
 }
 
@@ -121,7 +134,7 @@ async function applyDirectory(id: string, { snapshot, next, warning }: Awaited<R
 export async function synchronize(root: FileSystemDirectoryHandle, change?: (archive: Archive) => Archive) {
   const { root: activeRoot, activeRootId } = current()
   if (root !== activeRoot) throw new Error('当前目录已切换，请在对应目录重试。')
-  await applyDirectory(activeRootId, await readDirectory(activeRootId, root, handles, change))
+  await applyDirectory(activeRootId, await readDirectory(activeRootId, root, handles, { change }))
 }
 
 export function report(error: unknown) {
@@ -163,13 +176,17 @@ export async function requestRoot(pick: boolean, directoryId = current().activeR
       throw new Error('尚未获得目录读写权限。')
     }
     await exclusive(async () => {
-      const entries = (await loadSetting('directories'))?.entries ?? state.importedDirectories
-      let directory = registered
+      const registry = await loadSetting('directories')
+      const entries = registry?.entries ?? state.importedDirectories
+      const detached = registry?.detached ?? []
+      let directory = entries.find(entry => entry.id === directoryId)
       if (pick) {
         directory = undefined
-        for (const entry of entries) {
-          if (await root.isSameEntry(entry.handle)) { directory = entry; break }
+        for (const entry of [...entries, ...detached]) {
+          if (await root.isSameEntry(entry.handle).catch(() => false)) { directory = entry; break }
         }
+      } else if (!directory) {
+        throw new Error('该目录已从列表移除，请重新导入。')
       }
       const id = directory?.id ?? crypto.randomUUID()
       const imported = { id, handle: root }
@@ -178,13 +195,10 @@ export async function requestRoot(pick: boolean, directoryId = current().activeR
         : [...entries, imported]
       const changed = id !== state.activeRootId
       const cachedHandles = changed ? await loadDirectoryHandles(id) ?? {} : handles
-      const data = await readDirectory(id, root, cachedHandles)
-      await saveSetting('directories', { activeId: id, entries: nextEntries })
-      if (changed) {
-        update({ rootRevision: current().rootRevision + 1, files: {}, dirs: [''], archive: emptyArchive(), selectedDatasetId: '', selectedFileId: '', activeSheet: '', header: 0,
-          detail: false, dirty: false, activeView: 'all', fileStatus: 'available', browseDirectory: '', query: '', tag: '' })
-      }
-      update({ root, activeRootId: id, importedDirectories: nextEntries })
+      const restore = detached.some(entry => entry.id === id)
+      const data = await readDirectory(id, root, cachedHandles, { restore })
+      await saveSetting('directories', { activeId: id, entries: nextEntries, detached: detached.filter(entry => entry.id !== id) })
+      update({ ...(changed ? resetDirectoryView() : {}), root, activeRootId: id, importedDirectories: nextEntries })
       await applyDirectory(id, data)
     })
   } catch (error) {
@@ -192,6 +206,36 @@ export async function requestRoot(pick: boolean, directoryId = current().activeR
       if (!pick && directoryId === state.activeRootId) report(error)
       else update({ error: message(error) })
     }
+  } finally { update({ busy: false }) }
+}
+
+export async function removeImportedDirectories(directoryId?: string) {
+  const state = current()
+  if (!state.ready || state.busy || state.executing) return
+  const ids = new Set(state.importedDirectories
+    .filter(entry => directoryId === undefined || entry.id === directoryId)
+    .map(entry => entry.id))
+  if (!ids.size || (ids.has(state.activeRootId) && !allowSwitch())) return
+  if (directoryId === undefined && !window.confirm(`清空已导入的 ${ids.size} 个目录？重新导入后可继续使用已有的资料索引。`)) return
+
+  update({ busy: true })
+  try {
+    await exclusive(async () => {
+      const registry = await loadSetting('directories')
+      if (!registry) return
+      const removed = registry.entries.filter(entry => ids.has(entry.id))
+      const entries = registry.entries.filter(entry => !ids.has(entry.id))
+      const activeId = entries.some(entry => entry.id === registry.activeId) ? registry.activeId : ''
+      const detached = [...(registry.detached ?? []), ...removed]
+      if (removed.length) await saveSetting('directories', { activeId, entries, detached })
+      const closedActiveDirectory = state.activeRootId && !entries.some(entry => entry.id === state.activeRootId)
+      update({
+        importedDirectories: entries,
+        ...(closedActiveDirectory ? { ...resetDirectoryView(), root: undefined, activeRootId: '', permission: false, error: '' } : {}),
+      })
+    })
+  } catch (error) {
+    update({ error: '无法移除已导入目录。' + message(error) })
   } finally { update({ busy: false }) }
 }
 

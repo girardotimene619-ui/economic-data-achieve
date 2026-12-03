@@ -120,6 +120,8 @@ export interface ImportedDirectory {
 export interface DirectoryRegistry {
   activeId: string
   entries: ImportedDirectory[]
+  // Keep the handle solely to match the same directory if the user imports it again.
+  detached?: ImportedDirectory[]
 }
 
 export interface BrowserSettings {

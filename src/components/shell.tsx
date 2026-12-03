@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { ChevronDown, ChevronRight, Database, FileSpreadsheet, Folder, FolderInput, FolderOpen, Home, Moon, RefreshCw, Search, Settings, Star, Sun, Tag, WandSparkles, X } from 'lucide-react'
 import { basename, isUnder, parent, saveSetting } from '../services/filesystem/local'
 import { availableDatasetPaths, ownerOf } from '../services/metadata'
-import { initialize, refresh, report, requestRoot, selectFile, selectIndexFolder, update, useArchive } from '../stores/archive'
+import { initialize, refresh, removeImportedDirectories, report, requestRoot, selectFile, selectIndexFolder, update, useArchive } from '../stores/archive'
 import { Button } from './ui'
 
 export function Topbar() {
@@ -131,8 +131,13 @@ export function Sidebar() {
       <button onClick={() => { visit('directory'); setShowRoot(true) }}>本地文件夹</button>
       {permission && <Button variant="ghost" aria-label="刷新目录" disabled={busy} onClick={() => void refresh()}><RefreshCw size={14} /></Button>}
     </div>
-    <Button className="import-directory" variant="active" disabled={!ready || busy || executing}
-      onClick={() => void requestRoot(true)}><FolderInput size={16} />导入本地目录</Button>
+    <div className="directory-actions">
+      <Button className="import-directory" variant="active" disabled={!ready || busy || executing}
+        onClick={() => void requestRoot(true)}><FolderInput size={16} />导入本地目录</Button>
+      {importedDirectories.length > 0 && <Button className="clear-directories" variant="ghost"
+        aria-label="清空已导入目录" title="清空已导入目录" disabled={!ready || busy || executing}
+        onClick={() => void removeImportedDirectories()}>清空</Button>}
+    </div>
     {showRoot && <div className="tree">
       {importedDirectories.map(({ id, handle }) => {
         const active = id === activeRootId
@@ -140,11 +145,15 @@ export function Sidebar() {
         directoryNameIndexes.set(handle.name, index)
         const name = (directoryNameCounts.get(handle.name) ?? 0) > 1 ? `${handle.name}（${index}）` : handle.name
         return <div key={id}>
-          <button className={'root-name ' + (active && activeView === 'directory' && !browseDirectory ? 'current-directory' : '')}
-            aria-current={active || undefined} disabled={busy || executing}
-            onClick={() => { if (active && permission) visit('directory'); else void requestRoot(false, id) }}>
-            {active && permission ? <FolderOpen size={17} /> : <Folder size={17} />}<span title={name}>{name}</span>
-          </button>
+          <div className="imported-directory">
+            <button className={'root-name ' + (active && activeView === 'directory' && !browseDirectory ? 'current-directory' : '')}
+              aria-current={active || undefined} disabled={busy || executing}
+              onClick={() => { if (active && permission) visit('directory'); else void requestRoot(false, id) }}>
+              {active && permission ? <FolderOpen size={17} /> : <Folder size={17} />}<span title={name}>{name}</span>
+            </button>
+            <Button className="remove-directory" variant="ghost" aria-label={`移除目录 ${name}`} title={`移除目录 ${name}`}
+              disabled={!ready || busy || executing} onClick={() => void removeImportedDirectories(id)}><X size={15} /></Button>
+          </div>
           {active && (permission ? branch('', 0) : <p className="sidebar-empty">需要重新授权</p>)}
         </div>
       })}
@@ -165,11 +174,11 @@ export function Breadcrumb({ file = '', directory }: { file?: string; directory?
 }
 
 export function ConnectPanel() {
-  const { root, busy, ready } = useArchive()
+  const { root, importedDirectories, busy, ready } = useArchive()
   return <div className="empty-state">
     <div className="empty-icon"><FolderOpen size={29} /></div>
     <h2>{!ready || busy ? '正在读取本地目录' : root ? '重新授权本地目录' : '选择数据根目录'}</h2>
-    <p>连接本地文件夹，以浏览和管理其中的经济数据。</p>
+    <p>{!root && importedDirectories.length ? '从左侧打开已导入的目录，或选择新的本地文件夹。' : '连接本地文件夹，以浏览和管理其中的经济数据。'}</p>
     {ready && !busy && <Button variant="default" onClick={() => void requestRoot(!root)}><FolderOpen size={17} />{root ? '重新授权' : '选择本地文件夹'}</Button>}
   </div>
 }
