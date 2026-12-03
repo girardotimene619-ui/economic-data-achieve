@@ -41,7 +41,6 @@ export function Topbar() {
     {settings && <section className="settings panel" aria-label="目录设置">
       <div className="between"><strong>本地目录设置</strong><Button variant="ghost" aria-label="关闭设置" onClick={() => setSettings(false)}><X size={16} /></Button></div>
       <p>{root?.name ?? '尚未选择目录'}</p>
-      <Button variant="default" disabled={busy || executing} onClick={() => void requestRoot(true)}><FolderOpen size={16} />选择数据根目录</Button>
       {root && !permission && <Button disabled={busy} onClick={() => void requestRoot(false)}>重新授权</Button>}
       {permission && <Button disabled={busy || executing} onClick={() => void refresh()}><RefreshCw size={16} />刷新目录</Button>}
     </section>}

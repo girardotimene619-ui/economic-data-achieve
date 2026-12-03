@@ -100,6 +100,48 @@ test('保留已导入的目录，刷新后可切回，重复导入不产生副�
   await expect(importDirectory).toBeEnabled()
 })
 
+test('设置仅保留目录维护，侧栏导入失败时保留已打开的工作簿', async ({ page }) => {
+  const browserErrors: string[] = []
+  page.on('pageerror', error => browserErrors.push(error.message))
+  page.on('crash', () => browserErrors.push('renderer crashed'))
+  await openFixture(page)
+  const book = utils.book_new()
+  utils.book_append_sheet(book, utils.aoa_to_sheet([['年份', '金额'], [2019, 3], [2024, 4]]), '数据')
+  const bytes = Array.from(new Uint8Array(write(book, { bookType: 'xlsx', type: 'array' })))
+  await page.evaluate(data => window.fixture.put('工作簿.xlsx', data), bytes)
+  await page.getByRole('button', { name: '选择本地文件夹' }).click()
+  await page.getByRole('button', { name: /^工作簿 / }).click()
+  const detail = page.getByRole('complementary', { name: '资料详情' })
+  await detail.getByLabel('X 轴').selectOption({ label: '年份' })
+  await detail.getByLabel('Y 轴').selectOption({ label: '金额' })
+  await detail.getByRole('button', { name: '生成图表' }).click()
+  await expect(detail.getByRole('img', { name: '年份与金额的折线图' })).toBeVisible()
+  await page.getByRole('button', { name: '设置', exact: true }).click()
+  const settings = page.getByRole('region', { name: '目录设置' })
+  await expect(settings.getByRole('button', { name: '选择数据根目录' })).toHaveCount(0)
+  await expect(settings.getByRole('button', { name: '刷新目录' })).toBeEnabled()
+  const select = page.getByRole('complementary', { name: '资料导航' }).getByRole('button', { name: '导入本地目录' })
+
+  await page.evaluate(async () => {
+    sessionStorage.setItem('fixture-root', '损坏的目录')
+    await window.fixture.put('.economic-archive/index.json', '{invalid')
+  })
+  await select.click()
+  await expect(page.getByRole('alert')).toContainText('资料索引和备份均无法读取')
+  await expect(detail.getByRole('img', { name: '年份与金额的折线图' })).toBeVisible()
+  await expect(settings.getByText('经济资料', { exact: true })).toBeVisible()
+
+  await page.evaluate(async () => {
+    sessionStorage.setItem('fixture-root', '新建文件夹 (2)')
+    await window.fixture.put('新资料.csv', 'x,y\n1,2')
+  })
+  await select.click()
+  await expect(settings.getByText('新建文件夹 (2)', { exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: /^新资料 / })).toBeVisible()
+  await expect(detail).toHaveCount(0)
+  expect(browserErrors).toEqual([])
+})
+
 test('升级时保留旧版已授权的目录', async ({ page }) => {
   await openFixture(page)
   await page.evaluate(async () => {
