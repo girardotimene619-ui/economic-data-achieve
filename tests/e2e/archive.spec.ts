@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { utils, write } from 'xlsx'
+import type { Archive } from '../../src/services/metadata'
 
 declare global {
   interface Window {
@@ -8,6 +9,9 @@ declare global {
       text(path: string): Promise<string>
       remove(path: string): Promise<void>
       list(path: string): Promise<string[]>
+      cachedArchive(): Promise<Archive>
+      projectArchive(): Promise<Archive>
+      breakProjectArchive(): Promise<void>
     }
   }
 }
@@ -16,19 +20,51 @@ declare global {
 // picker and permission transitions are adapted because these require native UI.
 async function openFixture(page: Page) {
   await page.addInitScript(() => {
-    const grant = () => localStorage.getItem('deny-test-permission') === 'yes' ? 'denied' : 'granted'
-    Object.defineProperty(FileSystemHandle.prototype, 'queryPermission', { value: async () => grant(), configurable: true })
-    Object.defineProperty(FileSystemHandle.prototype, 'requestPermission', { value: async () => grant(), configurable: true })
+    async function grant(this: FileSystemHandle) {
+      return localStorage.getItem('deny-test-permission') === 'yes' ||
+        (this.name === '项目目录' && localStorage.getItem('deny-project-permission') === 'yes') ? 'denied' : 'granted'
+    }
+    Object.defineProperty(FileSystemHandle.prototype, 'queryPermission', { value: grant, configurable: true })
+    Object.defineProperty(FileSystemHandle.prototype, 'requestPermission', { value: grant, configurable: true })
     const root = async () => (await navigator.storage.getDirectory())
       .getDirectoryHandle(sessionStorage.getItem('fixture-root') ?? '经济资料', { create: true })
-    window.showDirectoryPicker = async () => {
+    const project = async () => (await navigator.storage.getDirectory()).getDirectoryHandle('项目目录', { create: true })
+    window.showDirectoryPicker = async options => {
       if (sessionStorage.getItem('cancel-picker') === 'yes') throw new DOMException('Picker canceled', 'AbortError')
-      return root()
+      return options?.id === 'economic-archive-project' ? project() : root()
     }
+    const values = FileSystemDirectoryHandle.prototype.values
+    Object.defineProperty(FileSystemDirectoryHandle.prototype, 'values', {
+      configurable: true,
+      value: function (this: FileSystemDirectoryHandle) {
+        if (this.name === sessionStorage.getItem('unreadable-fixture-root')) throw new DOMException('无法读取测试目录', 'NotReadableError')
+        return values.call(this)
+      },
+    })
     async function directory(parts: string[]) {
       let current = await root()
       for (const part of parts) current = await current.getDirectoryHandle(part, { create: true })
       return current
+    }
+    async function setting<T>(name: string): Promise<T> {
+      const db = await new Promise<IDBDatabase>((resolve, reject) => {
+        const request = indexedDB.open('economic-archive', 1)
+        request.onsuccess = () => resolve(request.result)
+        request.onerror = () => reject(request.error)
+      })
+      const result = await new Promise<T>((resolve, reject) => {
+        const request = db.transaction('settings').objectStore('settings').get(name)
+        request.onsuccess = () => resolve(request.result)
+        request.onerror = () => reject(request.error)
+      })
+      db.close()
+      return result
+    }
+    const activeId = async () => (await setting<{ activeId: string }>('directories')).activeId
+    async function projectIndex() {
+      const storage = await (await project()).getDirectoryHandle('.economic-archive')
+      const active = await storage.getDirectoryHandle(await activeId())
+      return active.getFileHandle('index.json')
     }
     window.fixture = {
       async put(path, value) {
@@ -54,6 +90,30 @@ async function openFixture(page: Page) {
         const names: string[] = []
         for await (const name of current.keys()) names.push(name)
         return names.sort()
+      },
+      async cachedArchive() {
+        return (await setting<{ archive: Archive }>('catalog:' + await activeId())).archive
+      },
+      async projectArchive() {
+        return JSON.parse(await (await (await projectIndex()).getFile()).text())
+      },
+      async breakProjectArchive() {
+        const stream = await (await projectIndex()).createWritable()
+        await stream.write('{invalid')
+        await stream.close()
+        const id = await activeId()
+        const db = await new Promise<IDBDatabase>((resolve, reject) => {
+          const request = indexedDB.open('economic-archive', 1)
+          request.onsuccess = () => resolve(request.result)
+          request.onerror = () => reject(request.error)
+        })
+        await new Promise<void>((resolve, reject) => {
+          const transaction = db.transaction('settings', 'readwrite')
+          transaction.objectStore('settings').delete('catalog:' + id)
+          transaction.oncomplete = () => resolve()
+          transaction.onabort = () => reject(transaction.error)
+        })
+        db.close()
       },
     }
   })
@@ -124,10 +184,11 @@ test('设置仅保留目录维护，侧栏导入失败时保留已打开的工�
 
   await page.evaluate(async () => {
     sessionStorage.setItem('fixture-root', '损坏的目录')
-    await window.fixture.put('.economic-archive/index.json', '{invalid')
+    await window.fixture.put('无法读取.csv', 'x,y\n1,2')
+    sessionStorage.setItem('unreadable-fixture-root', '损坏的目录')
   })
   await select.click()
-  await expect(page.getByRole('alert')).toContainText('资料索引和备份均无法读取')
+  await expect(page.getByRole('alert')).toContainText('无法读取测试目录')
   await expect(detail.getByRole('img', { name: '年份与金额的折线图' })).toBeVisible()
   await expect(settings.getByText('经济资料', { exact: true })).toBeVisible()
 
@@ -202,8 +263,9 @@ test('用第 4 行的横排年份绘制指标，跨越表格预览行数并导�
   expect((await downloadPromise).suggestedFilename()).toBe('国际收支.png')
 
   await expect.poll(async () => {
-    const index = JSON.parse(await page.evaluate(() => window.fixture.text('.economic-archive/index.json')))
-    return index.datasets[0].chart?.rowLabel
+    const index = await page.evaluate(() => window.fixture.cachedArchive())
+    const chart = index.datasets[0].chart
+    return chart?.layout === 'period-columns' ? chart.rowLabel : undefined
   }).toBe('经常账户余额')
   await page.reload()
   await page.getByRole('button', { name: /^国际收支 / }).click()
@@ -272,7 +334,7 @@ test('编辑、收藏、检索、图表导出、完整清洗与刷新恢复', as
   await page.getByRole('button', { name: '覆盖已有输出' }).click()
   await expect(page.getByText('已保存 年度/经济统计_cleaned.csv')).toBeVisible()
   expect(await page.evaluate(() => window.fixture.list('年度'))).toEqual(['经济统计.csv', '经济统计_cleaned.csv', '经济统计_cleaned_2.csv'])
-  const index = JSON.parse(await page.evaluate(() => window.fixture.text('.economic-archive/index.json')))
+  const index = await page.evaluate(() => window.fixture.cachedArchive())
   expect(index.history).toHaveLength(3)
   expect(index.history[0].after).toEqual([12, 3])
   await page.getByRole('button', { name: '在资料库中查看' }).click()
@@ -423,9 +485,87 @@ test('权限撤销、外部改名后保留失联信息并可重新关联', async
   await expect(page.getByText('有失联文件')).toHaveCount(0)
 })
 
-test('主索引损坏时恢复最近一次有效备份', async ({ page }) => {
+test('从单一旧索引迁移资料，后续索引写入独立项目目录', async ({ page }) => {
+  await openFixture(page)
+  const dataset = (path: string, title: string, metadata: Archive['datasets'][number]['metadata'] = {}) =>
+    ({ id: path, paths: [path], primary: path, title, metadata, tags: [], favorite: false, related: [] })
+  const legacy = JSON.stringify({ schemaVersion: 1, history: [], datasets: [
+    dataset('研究.csv', '研究', { source: '旧资料来源' }),
+    dataset('node_modules/a/index.js', 'index'),
+    dataset('project/.git/config', 'config'),
+  ] } satisfies Archive)
+  await page.evaluate(async contents => {
+    await window.fixture.put('研究.csv', 'x,y\n1,2')
+    await window.fixture.put('node_modules/a/index.js', '')
+    await window.fixture.put('project/.git/config', '')
+    await window.fixture.put('.economic-archive/index.json', contents)
+  }, legacy)
+  await page.getByRole('button', { name: '选择本地文件夹' }).click()
+  await expect(page.getByRole('button', { name: '全部资料 1' })).toBeVisible()
+  await expect(page.getByRole('button', { name: /node_modules/ })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /\.git/ })).toHaveCount(0)
+  await page.getByRole('button', { name: /^研究 / }).click()
+  await expect(page.getByText('旧资料来源', { exact: true })).toBeVisible()
+  expect((await page.evaluate(() => window.fixture.cachedArchive())).datasets).toHaveLength(1)
+
+  await page.getByRole('button', { name: '设置', exact: true }).click()
+  const chooseProject = page.getByRole('button', { name: '选择项目索引文件夹' })
+  await chooseProject.click()
+  await expect(chooseProject).toBeEnabled()
+  expect((await page.evaluate(() => window.fixture.projectArchive())).datasets[0].metadata.source).toBe('旧资料来源')
+  await page.getByRole('button', { name: '关闭设置' }).click()
+  await page.getByRole('button', { name: '编辑数据来源' }).click()
+  await page.getByRole('textbox', { name: '数据来源', exact: true }).fill('更新来源')
+  await page.getByRole('button', { name: '保存', exact: true }).click()
+  await expect(page.getByText('更新来源', { exact: true })).toBeVisible()
+  expect((await page.evaluate(() => window.fixture.projectArchive())).datasets[0].metadata.source).toBe('更新来源')
+  await page.evaluate(() => localStorage.setItem('deny-project-permission', 'yes'))
+  await page.getByRole('button', { name: '编辑数据来源' }).click()
+  await page.getByRole('textbox', { name: '数据来源', exact: true }).fill('未授权时编辑')
+  await page.getByRole('button', { name: '保存', exact: true }).click()
+  await expect(page.getByRole('alert')).toContainText('索引已保存在浏览器')
+  expect((await page.evaluate(() => window.fixture.projectArchive())).datasets[0].metadata.source).toBe('更新来源')
+  await page.evaluate(() => localStorage.removeItem('deny-project-permission'))
+  await page.getByRole('button', { name: '设置', exact: true }).click()
+  await chooseProject.click()
+  await expect(chooseProject).toBeEnabled()
+  expect((await page.evaluate(() => window.fixture.projectArchive())).datasets[0].metadata.source).toBe('未授权时编辑')
+  await page.getByRole('button', { name: '关闭设置' }).click()
+  expect(await page.evaluate(() => window.fixture.text('.economic-archive/index.json'))).toBe(legacy)
+  expect(await page.evaluate(() => window.fixture.list('.economic-archive'))).toEqual(['index.json'])
+
+  await page.evaluate(async () => {
+    sessionStorage.setItem('fixture-root', '新增资料目录')
+    await window.fixture.put('另一个.csv', 'x,y\n2,3')
+  })
+  await page.getByRole('button', { name: '导入本地目录' }).click()
+  await expect(page.getByRole('button', { name: /^另一个 / })).toBeVisible()
+  expect((await page.evaluate(() => window.fixture.projectArchive())).datasets[0].primary).toBe('另一个.csv')
+  expect(await page.evaluate(() => window.fixture.list(''))).toEqual(['另一个.csv'])
+})
+
+test('大型资料清单分页展现，损坏的旧索引不会阻塞目录读取', async ({ page }) => {
+  await openFixture(page)
+  await page.evaluate(async () => {
+    await window.fixture.put('.economic-archive/index.json', '{invalid')
+    await Promise.all(Array.from({ length: 51 }, (_, index) => window.fixture.put(`资料${index}.txt`, '经济资料')))
+  })
+  await page.getByRole('button', { name: '选择本地文件夹' }).click()
+  await expect(page.getByRole('alert')).toContainText('旧索引和备份无法读取')
+  await expect(page.getByRole('button', { name: '全部资料 51' })).toBeVisible()
+  await expect(page.locator('.dataset-card')).toHaveCount(48)
+  await page.getByRole('navigation', { name: '资料分页' }).getByRole('button', { name: '下一页' }).click()
+  await expect(page.locator('.dataset-card')).toHaveCount(3)
+  expect(await page.evaluate(() => window.fixture.text('.economic-archive/index.json'))).toBe('{invalid')
+})
+
+test('项目主索引损坏时从项目备份恢复', async ({ page }) => {
   await openFixture(page)
   await page.evaluate(() => window.fixture.put('资料.csv', 'x,y\n1,2'))
+  await page.getByRole('button', { name: '设置', exact: true }).click()
+  await page.getByRole('button', { name: '选择项目索引文件夹' }).click()
+  await expect(page.getByText('项目目录/.economic-archive/', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: '关闭设置' }).click()
   await page.getByRole('button', { name: '选择本地文件夹' }).click()
   await page.getByRole('button', { name: /^资料 / }).click()
   await page.getByRole('button', { name: '编辑数据来源' }).click()
@@ -435,10 +575,11 @@ test('主索引损坏时恢复最近一次有效备份', async ({ page }) => {
   const detail = page.getByRole('complementary', { name: '资料详情' })
   await detail.getByRole('button', { name: '收藏资料' }).click()
   await expect(detail.getByRole('button', { name: '取消收藏' })).toBeVisible()
-  await page.evaluate(() => window.fixture.put('.economic-archive/index.json', '{invalid'))
-  await page.getByRole('button', { name: '刷新目录', exact: true }).click()
+  await page.evaluate(() => window.fixture.breakProjectArchive())
+  await page.reload()
   await expect(page.getByRole('alert')).toContainText('已从备份恢复资料索引')
+  await page.getByRole('button', { name: /^资料 / }).click()
   await expect(detail.getByText('备份中的来源', { exact: true })).toBeVisible()
-  const valid = JSON.parse(await page.evaluate(() => window.fixture.text('.economic-archive/index.json')))
+  const valid = await page.evaluate(() => window.fixture.projectArchive())
   expect(valid.schemaVersion).toBe(1)
 })

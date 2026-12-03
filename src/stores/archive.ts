@@ -1,13 +1,15 @@
 import { create } from 'zustand'
 import { loadDirectoryHandles, loadSetting, message, parent, saveDirectoryHandles, saveSetting,
   type DirectoryRegistry, type ImportedDirectory, type Snapshot } from '../services/filesystem/local'
-import { availableDatasetPaths, emptyArchive, ownerOf, readArchive, reconcile, saveArchive, type Archive, type Dataset } from '../services/metadata'
+import { availableDatasetPaths, emptyArchive, ownerOf, reconcile, type Archive, type Dataset } from '../services/metadata'
+import { loadArchiveCache, loadCatalog, saveCatalog } from '../services/metadata/catalog'
 import { scan } from '../services/filesystem/local'
 
 type View = 'all' | 'favorites' | 'tags' | 'directory'
 type Page = 'library' | 'cleaning'
 interface State extends Snapshot {
   root?: FileSystemDirectoryHandle
+  indexFolder?: FileSystemDirectoryHandle
   importedDirectories: ImportedDirectory[]
   activeRootId: string
   rootRevision: number
@@ -98,14 +100,15 @@ function syncSelection(snapshot: Snapshot, archive: Archive) {
     detail: state.detail && !!dataset, ...(selectedFileId !== state.selectedFileId ? { activeSheet: '', header: 0, dirty: false } : {}) })
 }
 
-async function readDirectory(root: FileSystemDirectoryHandle, remembered: Record<string, FileSystemFileHandle>, change?: (archive: Archive) => Archive) {
+async function readDirectory(id: string, root: FileSystemDirectoryHandle, remembered: Record<string, FileSystemFileHandle>, change?: (archive: Archive) => Archive) {
   if (await root.queryPermission({ mode: 'readwrite' }) !== 'granted') throw new DOMException('Permission required', 'NotAllowedError')
-  const { archive, warning } = await readArchive(root)
+  const project = current().indexFolder
+  const { archive, warning, needsSave } = await loadCatalog(id, root, project)
   const snapshot = await scan(root)
-  const scanned = await reconcile(archive, snapshot, remembered)
+  const scanned = await reconcile(archive, snapshot, remembered, handle => root.resolve(handle))
   const next = change ? change(scanned) : scanned
-  if (warning || JSON.stringify(next) !== JSON.stringify(archive)) await saveArchive(root, next)
-  return { snapshot, next, warning }
+  const saveWarning = needsSave || next !== archive ? await saveCatalog(id, next, project) : ''
+  return { snapshot, next, warning: warning + saveWarning }
 }
 
 async function applyDirectory(id: string, { snapshot, next, warning }: Awaited<ReturnType<typeof readDirectory>>) {
@@ -118,7 +121,7 @@ async function applyDirectory(id: string, { snapshot, next, warning }: Awaited<R
 export async function synchronize(root: FileSystemDirectoryHandle, change?: (archive: Archive) => Archive) {
   const { root: activeRoot, activeRootId } = current()
   if (root !== activeRoot) throw new Error('当前目录已切换，请在对应目录重试。')
-  await applyDirectory(activeRootId, await readDirectory(root, handles, change))
+  await applyDirectory(activeRootId, await readDirectory(activeRootId, root, handles, change))
 }
 
 export function report(error: unknown) {
@@ -175,7 +178,7 @@ export async function requestRoot(pick: boolean, directoryId = current().activeR
         : [...entries, imported]
       const changed = id !== state.activeRootId
       const cachedHandles = changed ? await loadDirectoryHandles(id) ?? {} : handles
-      const data = await readDirectory(root, cachedHandles)
+      const data = await readDirectory(id, root, cachedHandles)
       await saveSetting('directories', { activeId: id, entries: nextEntries })
       if (changed) {
         update({ rootRevision: current().rootRevision + 1, files: {}, dirs: [''], archive: emptyArchive(), selectedDatasetId: '', selectedFileId: '', activeSheet: '', header: 0,
@@ -188,6 +191,30 @@ export async function requestRoot(pick: boolean, directoryId = current().activeR
     if (!(error instanceof DOMException && error.name === 'AbortError')) {
       if (!pick && directoryId === state.activeRootId) report(error)
       else update({ error: message(error) })
+    }
+  } finally { update({ busy: false }) }
+}
+
+export async function selectIndexFolder() {
+  if (!current().ready || current().busy || current().executing) return
+  update({ busy: true })
+  try {
+    if (!window.showDirectoryPicker) throw new Error('请在 Chrome 或 Edge 中通过 HTTPS 或 localhost 选择项目文件夹。')
+    const folder = await window.showDirectoryPicker({ mode: 'readwrite', id: 'economic-archive-project' })
+    if (await folder.requestPermission({ mode: 'readwrite' }) !== 'granted') throw new Error('尚未获得项目文件夹的写入权限。')
+    await exclusive(async () => {
+      await saveSetting('indexFolder', folder)
+      update({ indexFolder: folder })
+      let warning = ''
+      for (const { id } of current().importedDirectories) {
+        const cached = await loadArchiveCache(id)
+        if (cached) warning = await saveCatalog(id, cached.archive, folder) || warning
+      }
+      update({ error: warning })
+    })
+  } catch (error) {
+    if (!(error instanceof DOMException) || error.name !== 'AbortError') {
+      update({ error: '无法设置项目索引文件夹。' + message(error) })
     }
   } finally { update({ busy: false }) }
 }
@@ -214,11 +241,13 @@ let initializing: Promise<void> | undefined
 export function initialize() {
   return initializing ??= (async () => {
     try {
-      const [registry, theme, layout] = await Promise.all([loadDirectoryRegistry(), loadSetting('theme'), loadSetting('layout')])
+      const [registry, indexFolder, theme, layout] = await Promise.all([
+        loadDirectoryRegistry(), loadSetting('indexFolder'), loadSetting('theme'), loadSetting('layout'),
+      ])
       const active = registry?.entries.find(entry => entry.id === registry.activeId)
       const root = active?.handle
       if (active) handles = await loadDirectoryHandles(active.id) ?? Object.create(null)
-      update({ root, importedDirectories: registry?.entries ?? [], activeRootId: active?.id ?? '',
+      update({ root, indexFolder, importedDirectories: registry?.entries ?? [], activeRootId: active?.id ?? '',
         theme: theme ?? 'light', layout: layout ?? 'grid' })
       if (root && await root.queryPermission({ mode: 'readwrite' }) === 'granted') await refresh()
     } catch (error) { report(error) }

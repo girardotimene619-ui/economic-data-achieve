@@ -1,4 +1,4 @@
-import { basename, fileIfPresent, INTERNAL, writeFile, type Snapshot } from '../filesystem/local'
+import { basename, excludedFromScan, fileIfPresent, INTERNAL, writeFile, type Snapshot } from '../filesystem/local'
 
 export const fields = {
   source: '数据来源',
@@ -100,8 +100,8 @@ async function readIndex(directory: FileSystemDirectoryHandle, name: string) {
   return handle ? (await handle.getFile()).text() : undefined
 }
 
-export async function readArchive(root: FileSystemDirectoryHandle) {
-  const directory = await root.getDirectoryHandle(INTERNAL, { create: true })
+export async function readArchive(directory: FileSystemDirectoryHandle | undefined) {
+  if (!directory) return { archive: undefined, warning: '' }
   let warning = ''
   let invalidBackup = false
   for (const name of ['index.json', 'index.backup.json']) {
@@ -118,14 +118,14 @@ export async function readArchive(root: FileSystemDirectoryHandle) {
     }
   }
   if (invalidBackup || warning !== '主索引缺失。') throw new Error('资料索引和备份均无法读取。请检查根目录中的索引文件。')
-  return { archive: emptyArchive(), warning: '' }
+  return { archive: undefined, warning: '' }
 }
 
-export async function saveArchive(root: FileSystemDirectoryHandle, archive: Archive) {
+export async function saveArchive(directory: FileSystemDirectoryHandle, archive: Archive) {
   const data = JSON.stringify(archive, null, 2)
   parseArchive(data)
-  const directory = await root.getDirectoryHandle(INTERNAL, { create: true })
   const previous = await readIndex(directory, 'index.json')
+  if (previous === data) return
   if (previous !== undefined) {
     let valid = true
     try { parseArchive(previous) } catch { valid = false }
@@ -134,47 +134,78 @@ export async function saveArchive(root: FileSystemDirectoryHandle, archive: Arch
   await writeFile(await directory.getFileHandle('index.json', { create: true }), data)
 }
 
-export function newDataset(path: string): Dataset {
+function defaultTitle(path: string) {
   const name = basename(path)
+  return name.replace(/\.[^.]+$/, '') || name
+}
+
+export function newDataset(path: string): Dataset {
   return {
-    id: crypto.randomUUID(), paths: [path], primary: path, title: name.replace(/\.[^.]+$/, '') || name,
+    id: crypto.randomUUID(), paths: [path], primary: path, title: defaultTitle(path),
     metadata: {}, tags: [], favorite: false, related: [],
   }
 }
 
-export async function reconcile(archive: Archive, snapshot: Snapshot, handles: Record<string, FileSystemFileHandle> = {}): Promise<Archive> {
+export async function reconcile(
+  archive: Archive,
+  snapshot: Snapshot,
+  handles: Record<string, FileSystemFileHandle> = {},
+  resolve?: (handle: FileSystemFileHandle) => Promise<string[] | null>,
+): Promise<Archive> {
   const existing = new Set(Object.keys(snapshot.files))
   const assigned = new Set<string>()
+  const referenced = new Set(archive.datasets.flatMap(item => item.related))
+  const retained = archive.datasets.filter(item => !(
+    item.paths.length === 1 && excludedFromScan(item.primary) && item.title === defaultTitle(item.primary) &&
+    !item.favorite && !item.tags.length && !item.chart && !Object.keys(item.metadata).length &&
+    !item.related.length && !referenced.has(item.id)
+  ))
   const datasets: Dataset[] = []
-  for (const item of archive.datasets) {
-    const paths: string[] = []
-    const missing: string[] = []
-    let primary = item.primary
-    let chart = item.chart
-    for (const path of item.paths) {
-      const old = Object.hasOwn(handles, path) ? handles[path] : undefined
-      const wasMissing = item.missing?.includes(path)
-      let found = !wasMissing && existing.has(path) &&
-        (!old || await old.isSameEntry(snapshot.files[path].handle).catch(() => false)) ? path : undefined
-      if (!found && old && !wasMissing) {
-        for (const candidate of existing) {
-          if (await old.isSameEntry(snapshot.files[candidate].handle).catch(() => false)) { found = candidate; break }
+  let changed = retained.length !== archive.datasets.length
+
+  async function locate(item: Dataset, path: string) {
+    if (item.missing?.includes(path) || excludedFromScan(path)) return undefined
+    const old = Object.hasOwn(handles, path) ? handles[path] : undefined
+    if (existing.has(path) && (!old || await old.isSameEntry(snapshot.files[path].handle).catch(() => false))) return path
+    if (!old || !resolve) return undefined
+    // Ask the root for the handle's relative path instead of comparing against every scanned file.
+    const candidate = (await resolve(old).catch(() => null))?.join('/')
+    if (candidate && existing.has(candidate) && await old.isSameEntry(snapshot.files[candidate].handle).catch(() => false)) return candidate
+  }
+
+  for (let offset = 0; offset < retained.length; offset += 24) {
+    const batch = retained.slice(offset, offset + 24)
+    const candidates = await Promise.all(batch.map(item => Promise.all(item.paths.map(path => locate(item, path)))))
+    for (const [index, item] of batch.entries()) {
+      const paths: string[] = []
+      const missing: string[] = []
+      let primary = item.primary
+      let chart = item.chart
+      for (const [position, path] of item.paths.entries()) {
+        const found = candidates[index][position]
+        if (found && !assigned.has(found) && (found === path || !item.paths.includes(found))) {
+          assigned.add(found)
+          paths.push(found)
+          if (path === primary) primary = found
+          if (chart?.path === path && found !== path) chart = { ...chart, path: found }
+        } else {
+          paths.push(path)
+          missing.push(path)
         }
       }
-      if (found && !assigned.has(found) && !item.paths.some(other => other === found && other !== path)) {
-        assigned.add(found)
-        paths.push(found)
-        if (path === primary) primary = found
-        if (chart?.path === path && found !== path) chart = { ...chart, path: found }
-      } else {
-        paths.push(path)
-        missing.push(path)
-      }
+      const previousMissing = item.missing ?? []
+      const updated = paths.some((path, i) => path !== item.paths[i]) ||
+        missing.length !== previousMissing.length || missing.some((path, i) => path !== previousMissing[i])
+      if (updated) changed = true
+      datasets.push(updated ? { ...item, paths, primary, chart, missing: missing.length ? missing : undefined } : item)
     }
-    datasets.push({ ...item, paths, primary, chart, missing: missing.length ? missing : undefined })
   }
-  for (const path of existing) if (!assigned.has(path)) datasets.push(newDataset(path))
-  return { ...archive, datasets }
+  for (const path of existing) {
+    if (assigned.has(path)) continue
+    datasets.push(newDataset(path))
+    changed = true
+  }
+  return changed ? { ...archive, datasets } : archive
 }
 
 export function ownerOf(archive: Archive, path: string) {

@@ -8,6 +8,7 @@ import { allowSwitch, mutate, report, selectFile, update, useArchive } from '../
 
 const compare = new Intl.Collator('zh-CN', { numeric: true }).compare
 const date = (time: number) => time ? new Intl.DateTimeFormat('sv-SE').format(time) : '—'
+const pageSize = 48
 export const edit = (id: string, change: (item: Dataset) => Dataset) =>
   mutate(archive => ({ ...archive, datasets: archive.datasets.map(item => item.id === id ? change(item) : item) }))
 
@@ -21,6 +22,7 @@ export function Library({ preview }: { preview?: (item: Dataset) => ReactNode })
   const { archive, files, dirs, activeView, fileStatus, browseDirectory, selectedDatasetId, selectedFileId, detail, layout, permission, query, tag, visit, select } = state
   const [sort, setSort] = useState('recent')
   const [filterOpen, setFilterOpen] = useState(false)
+  const [pagination, setPagination] = useState<{ scope: string; page: number }>()
   const directory = activeView === 'directory' ? browseDirectory : ''
   const children = dirs.filter(path => path && parent(path) === directory)
   const entries = archive.datasets.map(item => ({ item, paths: availableDatasetPaths(item, files) }))
@@ -43,6 +45,12 @@ export function Library({ preview }: { preview?: (item: Dataset) => ReactNode })
     const delta = modified(b.paths) - modified(a.paths)
     return (sort === 'oldest' ? -delta : delta) || byTitle
   })
+  const pageCount = Math.ceil(items.length / pageSize)
+  const pageScope = JSON.stringify([state.activeRootId, activeView, directory, fileStatus, tag, term, sort, selectedDatasetId])
+  const selectedIndex = items.findIndex(({ item }) => item.id === selectedDatasetId)
+  const defaultPage = selectedIndex < 0 ? 0 : Math.floor(selectedIndex / pageSize)
+  const currentPage = Math.min(Math.max(0, pageCount - 1), pagination?.scope === pageScope ? pagination.page : defaultPage)
+  const setPage = (page: number) => setPagination({ scope: pageScope, page })
   const heading = activeView === 'directory' ? basename(directory) || state.root?.name || '本地文件夹' :
     activeView === 'favorites' ? '收藏' : activeView === 'tags' ? '标签' : '全部资料'
   if (!permission) return <main className="panel library-main"><ConnectPanel /></main>
@@ -57,7 +65,7 @@ export function Library({ preview }: { preview?: (item: Dataset) => ReactNode })
       <div className="library-filters">
         <div className="pills">
           <Button variant={!tag && fileStatus === 'available' ? 'active' : 'outline'} onClick={() => update({ tag: '', fileStatus: 'available' })}>全部 <small>{available.filter(entry => matching(entry, directory, '')).length}</small></Button>
-          {activeView !== 'favorites' && activeView !== 'tags' && children.map(path => <Button key={path} onClick={() => visit('directory', path)}>{basename(path)} <small>{available.filter(entry => matching(entry, path, '')).length}</small></Button>)}
+          {activeView !== 'favorites' && activeView !== 'tags' && children.slice(0, 12).map(path => <Button key={path} onClick={() => visit('directory', path)}>{basename(path)} <small>{available.filter(entry => matching(entry, path, '')).length}</small></Button>)}
           {activeView === 'tags' && tags.map(value => <Button key={value} variant={tag === value ? 'active' : 'outline'} onClick={() => update({ tag: tag === value ? '' : value })}>{value}</Button>)}
         </div>
         <label className="sort"><span>排序</span><select aria-label="排序" value={sort} onChange={event => setSort(event.target.value)}><option value="recent">更新时间 ↓</option><option value="oldest">更新时间 ↑</option><option value="name">标题</option></select></label>
@@ -71,7 +79,7 @@ export function Library({ preview }: { preview?: (item: Dataset) => ReactNode })
         <label>标签<select value={tag} onChange={event => update({ tag: event.target.value })}><option value="">全部</option>{tags.map(value => <option key={value}>{value}</option>)}</select></label>
       </div>}
       {items.length ? <div className={'dataset-cards ' + layout}>
-        {items.map(({ item, paths }) => {
+        {items.slice(currentPage * pageSize, (currentPage + 1) * pageSize).map(({ item, paths }) => {
           return <article key={item.id} className={'dataset-card ' + (item.id === selectedDatasetId ? 'card-selected' : '')}>
             <button className="card-body" onClick={() => select(item.id)} title={item.title}>
               <strong>{item.title}</strong>
@@ -84,6 +92,11 @@ export function Library({ preview }: { preview?: (item: Dataset) => ReactNode })
         <h2>{term || tag ? '没有匹配的资料' : fileStatus === 'missing' ? '没有失联资料' : '这里还没有资料'}</h2>
         {fileStatus === 'available' && <p>{term || tag ? '试试其他关键词或清除筛选。' : '通过系统文件管理器整理文件后，刷新目录即可查看。'}</p>}
       </div>}
+      {pageCount > 1 && <nav className="library-pagination" aria-label="资料分页">
+        <Button disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)}>上一页</Button>
+        <span role="status">第 {currentPage + 1} / {pageCount} 页</span>
+        <Button disabled={currentPage + 1 >= pageCount} onClick={() => setPage(currentPage + 1)}>下一页</Button>
+      </nav>}
     </main>
     {detail && selected && <Details key={selected.id} item={selected} preview={preview?.(selected)} />}
   </div>
@@ -127,7 +140,8 @@ function Details({ item, preview }: { item: Dataset; preview?: ReactNode }) {
   const count = paths.length
   const link = item.metadata.link ?? ''
   const official = /^https?:\/\//i.test(link)
-  const candidates = Object.keys(files).filter(path => ownerOf(archive, path)?.id !== item.id).sort(compare)
+  const ownedPaths = new Set(paths)
+  const candidates = tab === 'files' ? Object.keys(files).filter(path => !ownedPaths.has(path)).sort(compare) : []
   function meta(key: MetadataField, type?: string, options?: string[]) {
     return <Editable key={key} label={fields[key]} value={item.metadata[key] ?? ''} onSave={value => edit(item.id, dataset => ({ ...dataset, metadata: { ...dataset.metadata, [key]: value } }))} type={type} options={options}>
       {key === 'link' && official ? <a href={link} target="_blank" rel="noreferrer">{link}<ExternalLink size={13} /></a> : undefined}

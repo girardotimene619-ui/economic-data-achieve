@@ -75,6 +75,8 @@ textarea { min-height: 72px; resize: vertical; }
 .settings { position: absolute; top: 56px; right: 18px; width: min(310px, calc(100vw - 30px)); padding: 13px; box-shadow: 0 10px 35px #30265a24; }
 .settings p { margin: 4px 0 12px; color: var(--muted); }
 .settings .button { margin: 2px; }
+.index-settings { border-top: 1px solid var(--border); margin-top: 8px; padding-top: 8px; }
+.index-settings p { overflow-wrap: anywhere; }
 .workspace { display: grid; grid-template-columns: var(--sidebar-width) minmax(0, 1fr); gap: 10px; padding: 1px 10px 24px 16px; align-items: start; }
 .sidebar { min-width: 0; max-height: calc(100vh - 82px); overflow: auto; padding: 18px 3px 8px 2px; }
 .sidebar-global { display: grid; gap: 2px; border-bottom: 1px solid var(--border); padding-bottom: 9px; margin-bottom: 8px; }
@@ -116,6 +118,7 @@ textarea { min-height: 72px; resize: vertical; }
 .sort select { padding-left: 0; border: 0; }
 .filter-row { margin: -10px 0 16px; flex-wrap: wrap; }
 .dataset-cards { display: grid; gap: 12px; }
+.library-pagination { display: flex; justify-content: center; align-items: center; gap: 10px; margin-top: 12px; color: var(--muted); }
 .dataset-cards.grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .dataset-card { position: relative; min-width: 0; min-height: clamp(130px, 10.2vw, 176px); border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
 .dataset-card:hover { border-color: var(--ring); }

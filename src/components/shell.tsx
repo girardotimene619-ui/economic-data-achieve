@@ -2,11 +2,11 @@ import { useEffect, useRef, useState } from 'react'
 import { ChevronDown, ChevronRight, Database, FileSpreadsheet, Folder, FolderInput, FolderOpen, Home, Moon, RefreshCw, Search, Settings, Star, Sun, Tag, WandSparkles, X } from 'lucide-react'
 import { basename, isUnder, parent, saveSetting } from '../services/filesystem/local'
 import { availableDatasetPaths, ownerOf } from '../services/metadata'
-import { initialize, refresh, report, requestRoot, selectFile, update, useArchive } from '../stores/archive'
+import { initialize, refresh, report, requestRoot, selectFile, selectIndexFolder, update, useArchive } from '../stores/archive'
 import { Button } from './ui'
 
 export function Topbar() {
-  const { page, navigate, theme, query, root, permission, busy, executing } = useArchive()
+  const { page, navigate, theme, query, root, indexFolder, permission, ready, busy, executing } = useArchive()
   const [settings, setSettings] = useState(false)
   const search = useRef<HTMLInputElement>(null)
   useEffect(() => {
@@ -43,6 +43,11 @@ export function Topbar() {
       <p>{root?.name ?? '尚未选择目录'}</p>
       {root && !permission && <Button disabled={busy} onClick={() => void requestRoot(false)}>重新授权</Button>}
       {permission && <Button disabled={busy || executing} onClick={() => void refresh()}><RefreshCw size={16} />刷新目录</Button>}
+      <div className="index-settings">
+        <strong>索引保存位置</strong>
+        <p>{indexFolder ? indexFolder.name + '/.economic-archive/' : '当前保存在浏览器中'}</p>
+        <Button disabled={!ready || busy || executing} onClick={() => void selectIndexFolder()}><FolderOpen size={16} />选择项目索引文件夹</Button>
+      </div>
     </section>}
   </header>
 }
@@ -51,10 +56,12 @@ export function Sidebar() {
   const { archive, files, dirs, importedDirectories, activeRootId, rootRevision, permission, ready, busy, executing, activeView,
     browseDirectory, selectedFileId, selectedDatasetId, visit } = useArchive()
   const [expanded, setExpanded] = useState<Record<string, boolean>>({})
+  const [treeLimits, setTreeLimits] = useState<Record<string, number>>({})
   const [showRoot, setShowRoot] = useState(true)
   const selected = selectedFileId && ownerOf(archive, selectedFileId)?.id === selectedDatasetId ? selectedFileId : ''
   useEffect(() => {
     setExpanded({})
+    setTreeLimits({})
     setShowRoot(true)
   }, [rootRevision])
   useEffect(() => {
@@ -88,8 +95,16 @@ export function Sidebar() {
   }
   const directoryNameIndexes = new Map<string, number>()
   function branch(directory: string, depth: number) {
+    const childFolders = folders.get(directory) ?? []
+    const childFiles = children.get(directory) ?? []
+    const limit = treeLimits[directory] ?? 100
+    const visibleFolders = childFolders.slice(0, limit)
+    const relevantFolder = childFolders.find(path => isUnder(selected, path) || isUnder(browseDirectory, path) || browseDirectory === path)
+    if (relevantFolder && !visibleFolders.includes(relevantFolder)) visibleFolders.push(relevantFolder)
+    const visibleFiles = childFiles.slice(0, limit)
+    if (selected && childFiles.includes(selected) && !visibleFiles.includes(selected)) visibleFiles.push(selected)
     return <>
-      {(folders.get(directory) ?? []).map(path => {
+      {visibleFolders.map(path => {
         const open = expanded[path] ?? (isUnder(selected, path) || isUnder(browseDirectory, path) || browseDirectory === path)
         return <div key={path}>
           <div className={'tree-row ' + (activeView === 'directory' && browseDirectory === path ? 'current-directory' : '')} style={{ paddingLeft: 3 + depth * 15 }}>
@@ -99,7 +114,9 @@ export function Sidebar() {
           {open && branch(path, depth + 1)}
         </div>
       })}
-      {(children.get(directory) ?? []).map(path => <button key={path} className={'tree-file ' + (selected === path ? 'selected-file' : '')} style={{ paddingLeft: 25 + depth * 15 }} title={path} onClick={() => selectFile(path, true)}><FileSpreadsheet size={15} /><span>{basename(path)}</span></button>)}
+      {visibleFiles.map(path => <button key={path} className={'tree-file ' + (selected === path ? 'selected-file' : '')} style={{ paddingLeft: 25 + depth * 15 }} title={path} onClick={() => selectFile(path, true)}><FileSpreadsheet size={15} /><span>{basename(path)}</span></button>)}
+      {(visibleFolders.length < childFolders.length || visibleFiles.length < childFiles.length) &&
+        <Button variant="ghost" onClick={() => setTreeLimits({ ...treeLimits, [directory]: limit + 100 })}>显示更多</Button>}
     </>
   }
   return <aside className="sidebar" aria-label="资料导航">

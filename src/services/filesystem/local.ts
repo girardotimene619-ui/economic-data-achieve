@@ -3,6 +3,8 @@ export const parent = (path: string) => path.split('/').slice(0, -1).join('/')
 export const basename = (path: string) => path.split('/').at(-1) ?? ''
 export const extension = (name: string) => /\.([^./]+)$/.exec(name)?.[1]?.toUpperCase() ?? ''
 export const isUnder = (path: string, directory: string) => !directory || path.startsWith(directory + '/')
+const internalNames = new Set([INTERNAL, 'node_modules', '.git'])
+export const excludedFromScan = (path: string) => path.split('/').some(part => internalNames.has(part.toLowerCase()))
 
 export interface LocalFile {
   path: string
@@ -21,20 +23,40 @@ export async function scan(root: FileSystemDirectoryHandle): Promise<Snapshot> {
   const files: Record<string, LocalFile> = Object.create(null)
   const dirs = ['']
   async function visit(directory: FileSystemDirectoryHandle, prefix: string) {
-    for await (const entry of directory.values()) {
-      if (!prefix && entry.name === INTERNAL) continue
-      const path = prefix ? prefix + '/' + entry.name : entry.name
+    let reads: Promise<void>[] = []
+    async function inspect(entry: FileSystemFileHandle, path: string) {
       try {
-        if (entry.kind === 'directory') {
-          dirs.push(path)
-          await visit(entry, path)
-        } else {
-          const file = await entry.getFile()
-          files[path] = { path, name: entry.name, size: file.size, modified: file.lastModified, handle: entry }
-        }
+        const file = await entry.getFile()
+        files[path] = { path, name: entry.name, size: file.size, modified: file.lastModified, handle: entry }
       } catch (error) {
         if (!(error instanceof DOMException && error.name === 'NotFoundError')) throw error
       }
+    }
+    for await (const entry of directory.values()) {
+      if (internalNames.has(entry.name.toLowerCase())) continue
+      const path = prefix ? prefix + '/' + entry.name : entry.name
+      if (entry.kind === 'directory') {
+        await flush()
+        try {
+          await visit(entry, path)
+          dirs.push(path)
+        } catch (error) {
+          if (!(error instanceof DOMException && error.name === 'NotFoundError')) throw error
+        }
+      } else {
+        // Observe rejection while directory enumeration is still in progress.
+        const read = inspect(entry, path)
+        void read.catch(() => {})
+        reads.push(read)
+        if (reads.length === 24) await flush()
+      }
+    }
+    await flush()
+
+    async function flush() {
+      const batch = reads
+      reads = []
+      await Promise.all(batch)
     }
   }
   await visit(root, '')
@@ -50,6 +72,15 @@ export async function directoryAt(root: FileSystemDirectoryHandle, path: string)
 export async function fileIfPresent(directory: FileSystemDirectoryHandle, name: string) {
   try {
     return await directory.getFileHandle(name)
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'NotFoundError') return undefined
+    throw error
+  }
+}
+
+export async function directoryIfPresent(directory: FileSystemDirectoryHandle, name: string) {
+  try {
+    return await directory.getDirectoryHandle(name)
   } catch (error) {
     if (error instanceof DOMException && error.name === 'NotFoundError') return undefined
     throw error
@@ -93,6 +124,7 @@ export interface DirectoryRegistry {
 
 export interface BrowserSettings {
   directories?: DirectoryRegistry
+  indexFolder?: FileSystemDirectoryHandle
   // Previous versions stored the active directory and its handles as separate settings.
   root?: FileSystemDirectoryHandle
   handles?: Record<string, FileSystemFileHandle>
@@ -100,7 +132,7 @@ export interface BrowserSettings {
   layout?: 'grid' | 'list'
 }
 
-async function settingsOperation<T>(mode: IDBTransactionMode, run: (store: IDBObjectStore) => IDBRequest<T>) {
+export async function settingsOperation<T>(mode: IDBTransactionMode, run: (store: IDBObjectStore) => IDBRequest<T>) {
   const db = await new Promise<IDBDatabase>((resolve, reject) => {
     const request = indexedDB.open('economic-archive', 1)
     request.onupgradeneeded = () => request.result.createObjectStore('settings')
