@@ -10,14 +10,16 @@ export const fields = {
   notes: '备注',
 }
 export type MetadataField = keyof typeof fields
-export interface ChartConfig {
+export type ChartLayout = 'columns' | 'period-columns'
+export type ChartConfig = {
   path: string
   sheet: string
   header: number
-  x: number
-  y: number
   type: 'line' | 'bar' | 'scatter'
-}
+} & (
+  | { layout?: 'columns'; x: number; y: number }
+  | { layout: 'period-columns'; labelColumn: number; row: number; rowLabel: string }
+)
 
 export interface Dataset {
   id: string
@@ -50,6 +52,16 @@ export interface Archive {
 export const emptyArchive = (): Archive => ({ schemaVersion: 1, datasets: [], history: [] })
 const strings = (value: unknown): value is string[] => Array.isArray(value) && value.every(x => typeof x === 'string')
 const validPath = (path: string) => path !== INTERNAL && !path.startsWith(INTERNAL + '/') && path.split('/').every(part => part && part !== '.' && part !== '..')
+const validIndex = (value: number) => Number.isSafeInteger(value) && value >= 0
+
+function validChart(chart: ChartConfig) {
+  if (!['line', 'bar', 'scatter'].includes(chart.type) || typeof chart.path !== 'string' ||
+    typeof chart.sheet !== 'string' || !validIndex(chart.header)) return false
+  if (chart.layout === 'period-columns') {
+    return validIndex(chart.labelColumn) && validIndex(chart.row) && typeof chart.rowLabel === 'string' && !!chart.rowLabel
+  }
+  return (chart.layout === undefined || chart.layout === 'columns') && validIndex(chart.x) && validIndex(chart.y)
+}
 
 export function parseArchive(text: string): Archive {
   const value = JSON.parse(text) as Archive
@@ -64,9 +76,7 @@ export function parseArchive(text: string): Archive {
       (item.missing !== undefined && (!strings(item.missing) || item.missing.some(path => !item.paths.includes(path))))) {
       throw new Error('资料索引包含无效的资料条目。')
     }
-    if (item.chart && (!['line', 'bar', 'scatter'].includes(item.chart.type) ||
-      typeof item.chart.path !== 'string' || typeof item.chart.sheet !== 'string' ||
-      ![item.chart.header, item.chart.x, item.chart.y].every(v => Number.isInteger(v) && v >= 0))) {
+    if (item.chart && !validChart(item.chart)) {
       throw new Error('资料索引包含无效的图表配置。')
     }
     ids.add(item.id)

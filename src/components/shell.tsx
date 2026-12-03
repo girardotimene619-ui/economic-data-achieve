@@ -49,7 +49,8 @@ export function Topbar() {
 }
 
 export function Sidebar() {
-  const { archive, files, dirs, root, rootRevision, permission, ready, busy, executing, activeView, browseDirectory, selectedFileId, selectedDatasetId, visit } = useArchive()
+  const { archive, files, dirs, importedDirectories, activeRootId, rootRevision, permission, ready, busy, executing, activeView,
+    browseDirectory, selectedFileId, selectedDatasetId, visit } = useArchive()
   const [expanded, setExpanded] = useState<Record<string, boolean>>({})
   const [showRoot, setShowRoot] = useState(true)
   const selected = selectedFileId && ownerOf(archive, selectedFileId)?.id === selectedDatasetId ? selectedFileId : ''
@@ -81,6 +82,11 @@ export function Sidebar() {
     add(children, path)
     for (let prefix = parent(path); prefix; prefix = parent(prefix)) counts.set(prefix, (counts.get(prefix) ?? 0) + 1)
   }
+  const directoryNameCounts = new Map<string, number>()
+  for (const { handle } of importedDirectories) {
+    directoryNameCounts.set(handle.name, (directoryNameCounts.get(handle.name) ?? 0) + 1)
+  }
+  const directoryNameIndexes = new Map<string, number>()
   function branch(directory: string, depth: number) {
     return <>
       {(folders.get(directory) ?? []).map(path => {
@@ -110,7 +116,23 @@ export function Sidebar() {
     </div>
     <Button className="import-directory" variant="active" disabled={!ready || busy || executing}
       onClick={() => void requestRoot(true)}><FolderInput size={16} />导入本地目录</Button>
-    {showRoot && (root && permission ? <div className="tree"><button className={'root-name ' + (activeView === 'directory' && !browseDirectory ? 'current-directory' : '')} onClick={() => visit('directory')}><FolderOpen size={17} />{root.name}</button>{branch('', 0)}</div> : <p className="sidebar-empty">{root ? '需要重新授权' : '尚未连接本地目录'}</p>)}
+    {showRoot && <div className="tree">
+      {importedDirectories.map(({ id, handle }) => {
+        const active = id === activeRootId
+        const index = (directoryNameIndexes.get(handle.name) ?? 0) + 1
+        directoryNameIndexes.set(handle.name, index)
+        const name = (directoryNameCounts.get(handle.name) ?? 0) > 1 ? `${handle.name}（${index}）` : handle.name
+        return <div key={id}>
+          <button className={'root-name ' + (active && activeView === 'directory' && !browseDirectory ? 'current-directory' : '')}
+            aria-current={active || undefined} disabled={busy || executing}
+            onClick={() => { if (active && permission) visit('directory'); else void requestRoot(false, id) }}>
+            {active && permission ? <FolderOpen size={17} /> : <Folder size={17} />}<span title={name}>{name}</span>
+          </button>
+          {active && (permission ? branch('', 0) : <p className="sidebar-empty">需要重新授权</p>)}
+        </div>
+      })}
+      {!importedDirectories.length && <p className="sidebar-empty">尚未连接本地目录</p>}
+    </div>}
   </aside>
 }
 

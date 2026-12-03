@@ -10,6 +10,7 @@ export const typeLabels: Record<CellType, string> = {
 export interface Column {
   id: number
   label: string
+  heading?: string
   type: CellType
 }
 export interface Table {
@@ -124,7 +125,7 @@ export function makeTable(sheet: Sheet, header: number): Table {
     let label = title
     for (let suffix = 2; used.has(label); suffix++) label = title + ' (' + suffix + ')'
     used.add(label)
-    return { id, label, type: infer(rows, id) }
+    return { id, label, ...(label !== title ? { heading: title } : {}), type: infer(rows, id) }
   })
   return { columns, rows }
 }

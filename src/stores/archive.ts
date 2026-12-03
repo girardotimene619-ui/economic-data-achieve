@@ -1,5 +1,6 @@
 import { create } from 'zustand'
-import { loadSetting, message, parent, saveSetting, type Snapshot } from '../services/filesystem/local'
+import { loadDirectoryHandles, loadSetting, message, parent, saveDirectoryHandles, saveSetting,
+  type DirectoryRegistry, type ImportedDirectory, type Snapshot } from '../services/filesystem/local'
 import { emptyArchive, ownerOf, readArchive, reconcile, saveArchive, type Archive } from '../services/metadata'
 import { scan } from '../services/filesystem/local'
 
@@ -7,6 +8,8 @@ type View = 'all' | 'favorites' | 'tags' | 'directory'
 type Page = 'library' | 'cleaning'
 interface State extends Snapshot {
   root?: FileSystemDirectoryHandle
+  importedDirectories: ImportedDirectory[]
+  activeRootId: string
   rootRevision: number
   permission: boolean
   busy: boolean
@@ -33,7 +36,8 @@ interface State extends Snapshot {
 }
 const atPage = (): Page => location.hash === '#cleaning' ? 'cleaning' : 'library'
 export const useArchive = create<State>((set, get) => ({
-  archive: emptyArchive(), files: {}, dirs: [''], rootRevision: 0, permission: false, busy: false, ready: false, error: '',
+  archive: emptyArchive(), files: {}, dirs: [''], importedDirectories: [], activeRootId: '',
+  rootRevision: 0, permission: false, busy: false, ready: false, error: '',
   page: atPage(), activeView: 'all', browseDirectory: '', selectedDatasetId: '', selectedFileId: '', activeSheet: '',
   header: 0, detail: false, query: '', tag: '', layout: 'grid', theme: 'light', dirty: false, executing: false,
   visit: (activeView, browseDirectory = '') => set({ activeView, browseDirectory, tag: '' }),
@@ -86,17 +90,27 @@ function syncSelection(snapshot: Snapshot, archive: Archive) {
     detail: state.detail && !!dataset, ...(selectedFileId !== state.selectedFileId ? { activeSheet: '', header: 0, dirty: false } : {}) })
 }
 
-export async function synchronize(root: FileSystemDirectoryHandle, change?: (archive: Archive) => Archive) {
+async function readDirectory(root: FileSystemDirectoryHandle, remembered: Record<string, FileSystemFileHandle>, change?: (archive: Archive) => Archive) {
   if (await root.queryPermission({ mode: 'readwrite' }) !== 'granted') throw new DOMException('Permission required', 'NotAllowedError')
   const { archive, warning } = await readArchive(root)
   const snapshot = await scan(root)
-  const scanned = await reconcile(archive, snapshot, handles)
+  const scanned = await reconcile(archive, snapshot, remembered)
   const next = change ? change(scanned) : scanned
   if (warning || JSON.stringify(next) !== JSON.stringify(archive)) await saveArchive(root, next)
+  return { snapshot, next, warning }
+}
+
+async function applyDirectory(id: string, { snapshot, next, warning }: Awaited<ReturnType<typeof readDirectory>>) {
   handles = Object.fromEntries(Object.values(snapshot.files).map(file => [file.path, file.handle]))
   syncSelection(snapshot, next)
   update({ error: warning, permission: true })
-  try { await saveSetting('handles', handles) } catch (error) { update({ error: '无法保存局部设置。' + message(error) }) }
+  try { await saveDirectoryHandles(id, handles) } catch (error) { update({ error: '无法保存文件关联设置。' + message(error) }) }
+}
+
+export async function synchronize(root: FileSystemDirectoryHandle, change?: (archive: Archive) => Archive) {
+  const { root: activeRoot, activeRootId } = current()
+  if (root !== activeRoot) throw new Error('当前目录已切换，请在对应目录重试。')
+  await applyDirectory(activeRootId, await readDirectory(root, handles, change))
 }
 
 export function report(error: unknown) {
@@ -124,41 +138,80 @@ export async function mutate(change: (archive: Archive) => Archive) {
   }
 }
 
-export async function requestRoot(pick: boolean) {
-  if (current().busy || !allowSwitch()) return
+export async function requestRoot(pick: boolean, directoryId = current().activeRootId) {
+  const state = current()
+  if (!state.ready || state.busy || !allowSwitch()) return
+  const registered = state.importedDirectories.find(entry => entry.id === directoryId)
+  update({ busy: true })
   try {
-    const old = current().root
     if (pick && !window.showDirectoryPicker) throw new Error('此浏览器不支持目录授权。请使用 Chrome / Edge，并通过 HTTPS 或 localhost 访问。')
-    const root = pick ? await window.showDirectoryPicker({ mode: 'readwrite' }) : old
+    const root = pick ? await window.showDirectoryPicker({ mode: 'readwrite' }) : registered?.handle
     if (!root) return
     if (await root.requestPermission({ mode: 'readwrite' }) !== 'granted') {
-      if (!pick) update({ permission: false })
+      if (!pick && directoryId === state.activeRootId) update({ permission: false })
       throw new Error('尚未获得目录读写权限。')
     }
-    update({ busy: true })
     await exclusive(async () => {
-      const changed = !old || !await old.isSameEntry(root)
+      const entries = (await loadSetting('directories'))?.entries ?? state.importedDirectories
+      let directory = registered
+      if (pick) {
+        directory = undefined
+        for (const entry of entries) {
+          if (await root.isSameEntry(entry.handle)) { directory = entry; break }
+        }
+      }
+      const id = directory?.id ?? crypto.randomUUID()
+      const imported = { id, handle: root }
+      const nextEntries = entries.some(entry => entry.id === id)
+        ? entries.map(entry => entry.id === id ? imported : entry)
+        : [...entries, imported]
+      const changed = id !== state.activeRootId
+      const cachedHandles = changed ? await loadDirectoryHandles(id) ?? {} : handles
+      const data = await readDirectory(root, cachedHandles)
+      await saveSetting('directories', { activeId: id, entries: nextEntries })
       if (changed) {
-        handles = Object.create(null)
         update({ rootRevision: current().rootRevision + 1, files: {}, dirs: [''], archive: emptyArchive(), selectedDatasetId: '', selectedFileId: '', activeSheet: '', header: 0,
           detail: false, dirty: false, activeView: 'all', browseDirectory: '', query: '', tag: '' })
       }
-      update({ root, permission: true })
-      await synchronize(root)
-      await saveSetting('root', root)
+      update({ root, activeRootId: id, importedDirectories: nextEntries })
+      await applyDirectory(id, data)
     })
   } catch (error) {
-    if (!(error instanceof DOMException && error.name === 'AbortError')) report(error)
+    if (!(error instanceof DOMException && error.name === 'AbortError')) {
+      if (!pick && directoryId === state.activeRootId) report(error)
+      else update({ error: message(error) })
+    }
   } finally { update({ busy: false }) }
+}
+
+async function loadDirectoryRegistry(): Promise<DirectoryRegistry | undefined> {
+  const registry = await loadSetting('directories')
+  if (registry) return registry
+  const root = await loadSetting('root')
+  if (!root) return undefined
+  return exclusive(async () => {
+    const updated = await loadSetting('directories')
+    if (updated) return updated
+    const id = crypto.randomUUID()
+    const entries = [{ id, handle: root }]
+    const previous = await loadSetting('handles')
+    if (previous) await saveDirectoryHandles(id, previous)
+    const migrated = { activeId: id, entries }
+    await saveSetting('directories', migrated)
+    return migrated
+  })
 }
 
 let initializing: Promise<void> | undefined
 export function initialize() {
   return initializing ??= (async () => {
     try {
-      const [root, previous, theme, layout] = await Promise.all([loadSetting('root'), loadSetting('handles'), loadSetting('theme'), loadSetting('layout')])
-      handles = previous ?? Object.create(null)
-      update({ root, theme: theme ?? 'light', layout: layout ?? 'grid' })
+      const [registry, theme, layout] = await Promise.all([loadDirectoryRegistry(), loadSetting('theme'), loadSetting('layout')])
+      const active = registry?.entries.find(entry => entry.id === registry.activeId)
+      const root = active?.handle
+      if (active) handles = await loadDirectoryHandles(active.id) ?? Object.create(null)
+      update({ root, importedDirectories: registry?.entries ?? [], activeRootId: active?.id ?? '',
+        theme: theme ?? 'light', layout: layout ?? 'grid' })
       if (root && await root.queryPermission({ mode: 'readwrite' }) === 'granted') await refresh()
     } catch (error) { report(error) }
     finally { update({ ready: true }) }

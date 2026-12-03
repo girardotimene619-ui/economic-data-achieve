@@ -81,7 +81,19 @@ export function fileSize(size: number) {
   return (size / 1024 ** 2).toFixed(1) + ' MB'
 }
 
+export interface ImportedDirectory {
+  id: string
+  handle: FileSystemDirectoryHandle
+}
+
+export interface DirectoryRegistry {
+  activeId: string
+  entries: ImportedDirectory[]
+}
+
 export interface BrowserSettings {
+  directories?: DirectoryRegistry
+  // Previous versions stored the active directory and its handles as separate settings.
   root?: FileSystemDirectoryHandle
   handles?: Record<string, FileSystemFileHandle>
   theme?: 'light' | 'dark'
@@ -111,3 +123,8 @@ export const loadSetting = <K extends keyof BrowserSettings>(key: K) =>
   settingsOperation<BrowserSettings[K]>('readonly', store => store.get(key))
 export const saveSetting = <K extends keyof BrowserSettings>(key: K, value: BrowserSettings[K]) =>
   settingsOperation('readwrite', store => store.put(value, key))
+
+export const loadDirectoryHandles = (id: string) =>
+  settingsOperation<BrowserSettings['handles']>('readonly', store => store.get('file-handles:' + id))
+export const saveDirectoryHandles = (id: string, handles: NonNullable<BrowserSettings['handles']>) =>
+  settingsOperation('readwrite', store => store.put(handles, 'file-handles:' + id))

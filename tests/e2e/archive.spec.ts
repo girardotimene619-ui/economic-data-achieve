@@ -61,7 +61,7 @@ async function openFixture(page: Page) {
   await expect(page.getByRole('button', { name: '选择本地文件夹' })).toBeVisible()
 }
 
-test('导入后可从侧栏切换根目录，取消选择保留当前目录', async ({ page }) => {
+test('保留已导入的目录，刷新后可切回，重复导入不产生副本', async ({ page }) => {
   await openFixture(page)
   await page.evaluate(() => window.fixture.put('原目录资料.txt', '原目录'))
   const sidebar = page.getByRole('complementary', { name: '资料导航' })
@@ -78,6 +78,7 @@ test('导入后可从侧栏切换根目录，取消选择保留当前目录', as
   await importDirectory.click()
   await expect(sidebar.getByRole('button', { name: '新资料目录', exact: true })).toBeVisible()
   await expect(sidebar.getByRole('button', { name: '新目录资料.txt' })).toBeVisible()
+  await expect(sidebar.getByRole('button', { name: '经济资料', exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: /^原目录资料 / })).toHaveCount(0)
 
   await page.evaluate(() => sessionStorage.setItem('cancel-picker', 'yes'))
@@ -85,8 +86,87 @@ test('导入后可从侧栏切换根目录，取消选择保留当前目录', as
   await expect(sidebar.getByRole('button', { name: '新目录资料.txt' })).toBeVisible()
   await page.reload()
   await expect(sidebar.getByRole('button', { name: '新目录资料.txt' })).toBeVisible()
+  await sidebar.getByRole('button', { name: '经济资料', exact: true }).click()
+  await expect(sidebar.getByRole('button', { name: '原目录资料.txt' })).toBeVisible()
+  await expect(sidebar.getByRole('button', { name: '新资料目录', exact: true })).toBeVisible()
+  await page.evaluate(() => {
+    sessionStorage.removeItem('cancel-picker')
+    sessionStorage.removeItem('fixture-root')
+  })
+  await importDirectory.click()
+  await expect(importDirectory).toBeEnabled()
+  await expect(sidebar.getByRole('button', { name: /^经济资料/ })).toHaveCount(1)
   await page.getByRole('button', { name: '数据清洗', exact: true }).click()
   await expect(importDirectory).toBeEnabled()
+})
+
+test('升级时保留旧版已授权的目录', async ({ page }) => {
+  await openFixture(page)
+  await page.evaluate(async () => {
+    await window.fixture.put('旧版资料.csv', 'x,y\n1,2')
+    const root = await (await navigator.storage.getDirectory()).getDirectoryHandle('经济资料')
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('economic-archive', 1)
+      request.onsuccess = () => resolve(request.result)
+      request.onerror = () => reject(request.error)
+    })
+    await new Promise<void>((resolve, reject) => {
+      const transaction = db.transaction('settings', 'readwrite')
+      transaction.objectStore('settings').put(root, 'root')
+      transaction.oncomplete = () => resolve()
+      transaction.onabort = () => reject(transaction.error)
+    })
+    db.close()
+  })
+  await page.reload()
+  const sidebar = page.getByRole('complementary', { name: '资料导航' })
+  await expect(sidebar.getByRole('button', { name: '旧版资料.csv' })).toBeVisible()
+  await page.evaluate(async () => {
+    sessionStorage.setItem('fixture-root', '追加目录')
+    await window.fixture.put('新增资料.csv', 'x,y\n2,3')
+  })
+  await sidebar.getByRole('button', { name: '导入本地目录' }).click()
+  await expect(sidebar.getByRole('button', { name: '新增资料.csv' })).toBeVisible()
+  await sidebar.getByRole('button', { name: '经济资料', exact: true }).click()
+  await expect(sidebar.getByRole('button', { name: '旧版资料.csv' })).toBeVisible()
+})
+
+test('用第 4 行的横排年份绘制指标，跨越表格预览行数并导出图片', async ({ page }) => {
+  await openFixture(page)
+  const workbook = utils.book_new()
+  const rows = [
+    ['印尼国际收支'], ['单位：百万美元'], [], ['项目', '2024', 2015, '2019', '备注'],
+    ['一、经常账户'], ...Array.from({ length: 12 }, (_, index) => [`明细 ${index + 1}`, index, index + 1, index + 2]),
+    ['经常账户余额', '-8,583.49', '-17,518.74', null, '年度统计'],
+  ]
+  utils.book_append_sheet(workbook, utils.aoa_to_sheet(rows), '国际收支表')
+  const bytes = Array.from(new Uint8Array(write(workbook, { bookType: 'xlsx', type: 'array' })))
+  await page.evaluate(data => window.fixture.put('国际收支.xlsx', data), bytes)
+  await page.getByRole('button', { name: '选择本地文件夹' }).click()
+  await page.getByRole('button', { name: /^国际收支 / }).click()
+  const detail = page.getByRole('complementary', { name: '资料详情' })
+  const indicator = detail.getByRole('combobox', { name: '指标', exact: true })
+  await detail.getByLabel('表头行').fill('4')
+  await expect(detail.getByLabel('数据布局')).toHaveValue('period-columns')
+  await expect(detail.getByLabel('名称列')).toHaveValue('0')
+  await indicator.selectOption({ label: '经常账户余额（第 18 行）' })
+  await expect(indicator.getByRole('option', { name: /一、经常账户/ })).toHaveCount(0)
+  await detail.getByRole('button', { name: '生成图表' }).click()
+  await expect(detail.getByRole('img', { name: '期间与经常账户余额的折线图' }).locator('canvas')).toBeVisible()
+  await expect(detail.getByText('1 个期间没有有效数值，已留空。')).toBeVisible()
+  await expect(detail.getByRole('button', { name: '导出图片' })).toBeEnabled()
+  const downloadPromise = page.waitForEvent('download')
+  await detail.getByRole('button', { name: '导出图片' }).click()
+  expect((await downloadPromise).suggestedFilename()).toBe('国际收支.png')
+
+  await expect.poll(async () => {
+    const index = JSON.parse(await page.evaluate(() => window.fixture.text('.economic-archive/index.json')))
+    return index.datasets[0].chart?.rowLabel
+  }).toBe('经常账户余额')
+  await page.reload()
+  await page.getByRole('button', { name: /^国际收支 / }).click()
+  await detail.getByLabel('表头行').fill('4')
+  await expect(indicator).toHaveValue('13')
 })
 
 test('编辑、收藏、检索、图表导出、完整清洗与刷新恢复', async ({ page }, info) => {
