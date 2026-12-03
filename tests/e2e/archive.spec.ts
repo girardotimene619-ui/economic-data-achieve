@@ -1,0 +1,213 @@
+import { expect, test, type Page } from '@playwright/test'
+import { utils, write } from 'xlsx'
+
+declare global {
+  interface Window {
+    fixture: {
+      put(path: string, value: string | number[]): Promise<void>
+      text(path: string): Promise<string>
+      remove(path: string): Promise<void>
+      list(path: string): Promise<string[]>
+    }
+  }
+}
+
+// OPFS uses real Chromium file handles and IndexedDB cloning. The directory
+// picker and permission transitions are adapted because these require native UI.
+async function openFixture(page: Page) {
+  await page.addInitScript(() => {
+    const grant = () => localStorage.getItem('deny-test-permission') === 'yes' ? 'denied' : 'granted'
+    Object.defineProperty(FileSystemHandle.prototype, 'queryPermission', { value: async () => grant(), configurable: true })
+    Object.defineProperty(FileSystemHandle.prototype, 'requestPermission', { value: async () => grant(), configurable: true })
+    const root = async () => (await navigator.storage.getDirectory()).getDirectoryHandle('经济资料', { create: true })
+    window.showDirectoryPicker = root
+    async function directory(parts: string[]) {
+      let current = await root()
+      for (const part of parts) current = await current.getDirectoryHandle(part, { create: true })
+      return current
+    }
+    window.fixture = {
+      async put(path, value) {
+        const parts = path.split('/')
+        const name = parts.pop()!
+        const handle = await (await directory(parts)).getFileHandle(name, { create: true })
+        const stream = await handle.createWritable()
+        await stream.write(typeof value === 'string' ? value : Uint8Array.from(value))
+        await stream.close()
+      },
+      async text(path) {
+        const parts = path.split('/')
+        const name = parts.pop()!
+        return (await (await (await directory(parts)).getFileHandle(name)).getFile()).text()
+      },
+      async remove(path) {
+        const parts = path.split('/')
+        const name = parts.pop()!
+        await (await directory(parts)).removeEntry(name)
+      },
+      async list(path) {
+        const current = await directory(path.split('/').filter(Boolean))
+        const names: string[] = []
+        for await (const name of current.keys()) names.push(name)
+        return names.sort()
+      },
+    }
+  })
+  await page.goto('/')
+  await expect(page.getByRole('button', { name: '选择本地文件夹' })).toBeVisible()
+}
+
+test('编辑、收藏、检索、图表导出、完整清洗与刷新恢复', async ({ page }, info) => {
+  const original = '年份,数值,地区\n' + Array.from({ length: 14 }, (_, index) => `${2000 + index},${index === 0 ? '' : index},东部`).join('\n') + '\n'
+  await openFixture(page)
+  await page.evaluate(text => window.fixture.put('年度/经济统计.csv', text), original)
+  await page.evaluate(() => window.fixture.put('季度/资料.txt', '资料'))
+  await page.getByRole('button', { name: '选择本地文件夹' }).click()
+  await page.getByRole('button', { name: '年度', exact: false }).filter({ hasText: '年度' }).first().click()
+  await page.getByRole('button', { name: /^经济统计 / }).click()
+  await page.getByRole('button', { name: '编辑数据来源' }).click()
+  await page.getByRole('textbox', { name: '数据来源', exact: true }).fill('统计部门')
+  await page.getByRole('button', { name: '保存', exact: true }).click()
+  await expect(page.getByText('统计部门', { exact: true })).toBeVisible()
+  const detail = page.getByRole('complementary', { name: '资料详情' })
+  await detail.getByRole('button', { name: '收藏资料' }).click()
+  await expect(detail.getByRole('button', { name: '取消收藏' })).toBeVisible()
+  await detail.getByRole('textbox', { name: '新增标签' }).fill('年度统计')
+  await detail.getByRole('button', { name: '添加标签' }).click()
+  await expect(detail.getByText('年度统计', { exact: true })).toBeVisible()
+  await detail.getByLabel('X 轴').selectOption({ label: '年份' })
+  await detail.getByLabel('Y 轴').selectOption({ label: '数值' })
+  await detail.getByRole('button', { name: '生成图表' }).click()
+  await expect(detail.getByRole('img', { name: '年份与数值的折线图' })).toBeVisible()
+  const downloadPromise = page.waitForEvent('download')
+  await detail.getByRole('button', { name: '导出图片' }).click()
+  const download = await downloadPromise
+  expect(download.suggestedFilename()).toBe('经济统计.png')
+  expect(await download.failure()).toBeNull()
+  await page.screenshot({ path: info.outputPath('library.png') })
+  const search = page.getByRole('textbox', { name: '搜索资料' })
+  await search.fill('找不到')
+  await expect(page.getByText('没有匹配的资料')).toBeVisible()
+  await search.fill('统计部门')
+  await expect(page.getByRole('button', { name: /^经济统计 / })).toBeVisible()
+  await page.getByRole('button', { name: '清除搜索' }).click()
+
+  await page.getByRole('button', { name: '数据清洗', exact: true }).click()
+  await expect(page.getByRole('heading', { name: '经济统计.csv' })).toBeVisible()
+  await page.getByLabel('缺失值处理', { exact: true }).selectOption('fill')
+  await page.getByLabel('填充值').fill('0')
+  await page.getByRole('button', { name: '添加条件' }).click()
+  await page.getByLabel('运算符 1').selectOption('ge')
+  await page.getByLabel('筛选值 1').fill('2002')
+  await expect(page.getByText('共 12 行 × 3 列')).toBeVisible()
+  const before = await page.evaluate(() => window.fixture.list('年度'))
+  expect(before).toEqual(['经济统计.csv'])
+  expect(await page.evaluate(() => window.fixture.text('年度/经济统计.csv'))).toBe(original)
+  await page.screenshot({ path: info.outputPath('cleaning.png') })
+  await page.getByRole('button', { name: '执行清洗（保存到指定目录）' }).click()
+  await expect(page.getByText('已保存 年度/经济统计_cleaned.csv')).toBeVisible()
+  const output = await page.evaluate(() => window.fixture.text('年度/经济统计_cleaned.csv'))
+  expect(output).toContain('2013,13,东部')
+  expect(output).not.toContain('2001,')
+  expect(await page.evaluate(() => window.fixture.text('年度/经济统计.csv'))).toBe(original)
+  await page.getByRole('button', { name: '执行清洗（保存到指定目录）' }).click()
+  await expect(page.getByRole('dialog', { name: '输出文件已存在' })).toBeVisible()
+  await page.getByRole('button', { name: '生成版本副本' }).click()
+  await expect(page.getByText('已保存 年度/经济统计_cleaned_2.csv')).toBeVisible()
+  await page.getByRole('button', { name: '执行清洗（保存到指定目录）' }).click()
+  await page.getByRole('button', { name: '覆盖已有输出' }).click()
+  await expect(page.getByText('已保存 年度/经济统计_cleaned.csv')).toBeVisible()
+  expect(await page.evaluate(() => window.fixture.list('年度'))).toEqual(['经济统计.csv', '经济统计_cleaned.csv', '经济统计_cleaned_2.csv'])
+  const index = JSON.parse(await page.evaluate(() => window.fixture.text('.economic-archive/index.json')))
+  expect(index.history).toHaveLength(3)
+  expect(index.history[0].after).toEqual([12, 3])
+  await page.getByRole('button', { name: '在资料库中查看' }).click()
+  await expect(page.getByRole('button', { name: /^经济统计_cleaned / })).toBeVisible()
+  await page.reload()
+  await page.getByRole('button', { name: /^经济统计 / }).click()
+  await expect(page.getByText('统计部门', { exact: true })).toBeVisible()
+  await expect(page.getByRole('complementary', { name: '资料详情' }).getByRole('button', { name: '取消收藏' })).toBeVisible()
+})
+
+test('Excel 多工作表、放弃规则确认与无效转换', async ({ page }) => {
+  await openFixture(page)
+  const workbook = utils.book_new()
+  utils.book_append_sheet(workbook, utils.aoa_to_sheet([['标题'], ['年份', '值'], [2024, 0], [2025, '无效']]), 'Data')
+  utils.book_append_sheet(workbook, utils.aoa_to_sheet([['序号'], [8]]), 'Other')
+  const bytes = Array.from(new Uint8Array(write(workbook, { bookType: 'xlsx', type: 'array' })))
+  await page.evaluate(async value => {
+    await window.fixture.put('统计.xlsx', value)
+    await window.fixture.put('备用.csv', 'x,y\n1,2')
+    await window.fixture.put('输出/说明.txt', '输出目录')
+  }, bytes)
+  await page.getByRole('button', { name: '选择本地文件夹' }).click()
+  await page.getByRole('button', { name: /^统计 / }).click()
+  await page.getByRole('button', { name: '数据清洗', exact: true }).click()
+  await page.getByLabel('表头行').fill('2')
+  await expect(page.getByRole('region', { name: '清洗前数据' }).getByRole('columnheader', { name: '年份' })).toBeVisible()
+  await page.getByRole('button', { name: '添加转换' }).click()
+  await page.getByLabel('转换字段 1').selectOption({ label: '值' })
+  await page.getByLabel('转换类型 1').selectOption('integer')
+  await expect(page.getByText('第 4 行的「值」无法转换为目标类型。').first()).toBeVisible()
+  await expect(page.getByRole('button', { name: '执行清洗（保存到指定目录）' })).toBeDisabled()
+  page.once('dialog', dialog => dialog.dismiss())
+  await page.getByRole('button', { name: '备用.csv', exact: true }).click()
+  await expect(page.getByRole('heading', { name: '统计.xlsx' })).toBeVisible()
+  page.once('dialog', dialog => dialog.accept())
+  await page.getByLabel('工作表').selectOption('Other')
+  await expect(page.getByRole('region', { name: '清洗前数据' }).getByRole('columnheader', { name: '序号' })).toBeVisible()
+  await page.getByLabel('保存目录').selectOption('输出')
+  await page.getByRole('button', { name: '执行清洗（保存到指定目录）' }).click()
+  await expect(page.getByText('已保存 输出/统计_cleaned.xlsx')).toBeVisible()
+  expect(await page.evaluate(() => window.fixture.list('输出'))).toContain('统计_cleaned.xlsx')
+})
+
+test('权限撤销、外部改名后保留失联信息并可重新关联', async ({ page }) => {
+  await openFixture(page)
+  await page.evaluate(() => window.fixture.put('旧.csv', 'x,y\n1,2'))
+  await page.getByRole('button', { name: '选择本地文件夹' }).click()
+  await page.getByRole('button', { name: /^旧 / }).click()
+  await page.getByRole('button', { name: '编辑数据来源' }).click()
+  await page.getByRole('textbox', { name: '数据来源', exact: true }).fill('来源说明')
+  await page.getByRole('button', { name: '保存', exact: true }).click()
+  await expect(page.getByText('来源说明', { exact: true })).toBeVisible()
+  await page.evaluate(async () => {
+    await window.fixture.remove('旧.csv')
+    await window.fixture.put('新.csv', 'x,y\n1,2')
+    localStorage.setItem('deny-test-permission', 'yes')
+  })
+  await page.getByRole('button', { name: '刷新目录', exact: true }).click()
+  await expect(page.getByText('本地目录权限无效，请在设置中重新授权。')).toBeVisible()
+  await page.evaluate(() => localStorage.removeItem('deny-test-permission'))
+  await page.getByRole('button', { name: '重新授权', exact: true }).click()
+  await expect(page.getByText('有失联文件')).toBeVisible()
+  await page.getByRole('tab', { name: '文件列表 (0)' }).click()
+  await page.getByLabel('替换失联路径').selectOption('旧.csv')
+  await page.getByLabel('选择要关联的文件').selectOption('新.csv')
+  page.once('dialog', dialog => dialog.accept())
+  await page.getByRole('button', { name: '重新关联', exact: true }).click()
+  await expect(page.getByRole('tab', { name: '文件列表 (1)' })).toBeVisible()
+  await page.getByRole('tab', { name: '资料信息' }).click()
+  await expect(page.getByText('来源说明', { exact: true })).toBeVisible()
+  await expect(page.getByText('有失联文件')).toHaveCount(0)
+})
+
+test('主索引损坏时恢复最近一次有效备份', async ({ page }) => {
+  await openFixture(page)
+  await page.evaluate(() => window.fixture.put('资料.csv', 'x,y\n1,2'))
+  await page.getByRole('button', { name: '选择本地文件夹' }).click()
+  await page.getByRole('button', { name: /^资料 / }).click()
+  await page.getByRole('button', { name: '编辑数据来源' }).click()
+  await page.getByRole('textbox', { name: '数据来源', exact: true }).fill('备份中的来源')
+  await page.getByRole('button', { name: '保存', exact: true }).click()
+  await expect(page.getByText('备份中的来源', { exact: true })).toBeVisible()
+  const detail = page.getByRole('complementary', { name: '资料详情' })
+  await detail.getByRole('button', { name: '收藏资料' }).click()
+  await expect(detail.getByRole('button', { name: '取消收藏' })).toBeVisible()
+  await page.evaluate(() => window.fixture.put('.economic-archive/index.json', '{invalid'))
+  await page.getByRole('button', { name: '刷新目录', exact: true }).click()
+  await expect(page.getByRole('alert')).toContainText('已从备份恢复资料索引')
+  await expect(detail.getByText('备份中的来源', { exact: true })).toBeVisible()
+  const valid = JSON.parse(await page.evaluate(() => window.fixture.text('.economic-archive/index.json')))
+  expect(valid.schemaVersion).toBe(1)
+})

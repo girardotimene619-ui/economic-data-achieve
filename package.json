@@ -1,0 +1,51 @@
+{
+  "name": "economic-data-achieve",
+  "version": "1.0.0",
+  "description": "面向桌面 Chrome / Edge 的本地优先静态网站，用于浏览经济数据文件、编辑资料元数据、预览图表以及清洗 Excel / CSV。",
+  "scripts": {
+    "test": "vitest run tests/unit",
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "test:e2e": "playwright test"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/girardotimene619-ui/economic-data-achieve.git"
+  },
+  "type": "module",
+  "bugs": {
+    "url": "https://github.com/girardotimene619-ui/economic-data-achieve/issues"
+  },
+  "homepage": "https://github.com/girardotimene619-ui/economic-data-achieve#readme",
+  "dependencies": {
+    "@radix-ui/react-slot": "^1.5.0",
+    "@tailwindcss/vite": "^4.3.5",
+    "class-variance-authority": "^0.7.1",
+    "echarts": "^6.1.0",
+    "lucide-react": "^1.86.0",
+    "papaparse": "^5.7.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "tailwindcss": "^4.3.5",
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz",
+    "zustand": "^5.1.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.2",
+    "@types/node": "^26.6.11",
+    "@types/papaparse": "^5.5.2",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@types/wicg-file-system-access": "^2023.10.7",
+    "@vitejs/plugin-react": "^6.3.1",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2"
+  },
+  "private": true,
+  "engines": {
+    "node": ">=22.12.0"
+  }
+}
