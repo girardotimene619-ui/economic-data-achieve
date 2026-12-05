@@ -28,7 +28,7 @@ export function estimationResults(model?: Model): Stored {
       rho: panel.rho, r2_w: scalar(panel.within), r2_b: scalar(panel.between), r2_o: scalar(panel.overall) } : {}),
     ...(p === null ? {} : { p }),
     ...(clusters === undefined ? {} : { N_clust: clusters }),
-    vce: clusters === undefined ? (robust ? 'robust' : ['regress', 'anova'].includes(method) ? 'ols' : method === 'ivregress' ? 'unadjusted' : 'oim') : 'cluster',
+    vce: model.vce ?? (clusters === undefined ? (robust ? 'robust' : ['regress', 'anova'].includes(method) ? 'ols' : method === 'ivregress' ? 'unadjusted' : 'oim') : 'cluster'),
   }
 }
 

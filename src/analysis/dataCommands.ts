@@ -1,10 +1,11 @@
-import { assertNew, compare, isString, numeric, sortedData, storeValue, variable, varlist, type Data, type Value } from './dataset'
+import { assertNew, compare, isString, numeric, sortedData, storeValue, variable, varlist, type Data, type Storage, type Value } from './dataset'
 import { readFormat } from './displayFormat'
 import type { Obs } from './expression'
-import { moments, type Result } from './results'
+import { isid, recode } from './recode'
+import { moments, quantile, type Result } from './results'
 import { allowOptions, Cursor, isVariableName, type Command } from './syntax'
 
-export const dataCommands = new Set(['collapse', 'duplicates', 'order', 'label', 'format'])
+export const dataCommands = new Set(['collapse', 'duplicates', 'order', 'label', 'format', 'recode', 'isid'])
 
 function collapse(data: Data, command: Command, sample: Obs[]): Result[] {
   allowOptions(command, ['cw'], ['by'])
@@ -17,7 +18,7 @@ function collapse(data: Data, command: Command, sample: Obs[]): Result[] {
     if (cursor.accept('(')) {
       operation = cursor.name()
       cursor.expect(')')
-      if (!['mean', 'sum', 'count', 'sd', 'min', 'max'].includes(operation)) throw new Error('不支持 collapse 统计量 ' + operation + '。')
+      if (!['mean', 'sum', 'count', 'sd', 'min', 'max', 'median', 'first', 'last', 'firstnm', 'lastnm'].includes(operation)) throw new Error('不支持 collapse 统计量 ' + operation + '。')
       if (!cursor.peek() || cursor.peek().text === '(') throw new Error('collapse 统计量缺少变量。')
     }
     const first = cursor.name()
@@ -47,6 +48,11 @@ function collapse(data: Data, command: Command, sample: Obs[]): Result[] {
   const rows = [...groups.values()].map(group => [...group.key, ...specs.map(spec => {
     const values = group.rows.map(row => row[spec.source]).filter(value => value !== null && value !== '')
     if (spec.operation === 'count') return values.length
+    if (spec.operation === 'first') return group.rows[0][spec.source]
+    if (spec.operation === 'last') return group.rows.at(-1)![spec.source]
+    if (spec.operation === 'firstnm') return values[0] ?? null
+    if (spec.operation === 'lastnm') return values.at(-1) ?? null
+    if (spec.operation === 'median') return quantile((values as number[]).sort((a, b) => a - b), 50)
     const m = moments(values.map(numeric) as number[])
     if (spec.operation === 'mean') return m.mean
     if (spec.operation === 'sum') return m.sum
@@ -56,9 +62,18 @@ function collapse(data: Data, command: Command, sample: Obs[]): Result[] {
   })])
   const variables = [...keys.map(i => data.variables[i]), ...specs.map(spec => {
     const source = data.variables[spec.source]
-    return { name: spec.target, type: 'double' as const,
+    const type: Storage = spec.operation === 'count' ? 'long'
+      : ['min', 'max', 'first', 'last', 'firstnm', 'lastnm'].includes(spec.operation) ? source.type
+      : source.type === 'double' ? 'double' : 'float'
+    return { name: spec.target, type, format: spec.operation === 'count' ? undefined : source.format,
       label: Array.from('(' + spec.operation + ') ' + (source.label || source.name)).slice(0, 80).join('') }
   })]
+  for (let i = keys.length; i < variables.length; i++) {
+    if (variables[i].type === 'float' && rows.some(row => row[i] !== null && Math.abs(Number(row[i])) > 1.7014117331926443e38)) {
+      variables[i].type = 'double'
+    }
+    for (const row of rows) row[i] = storeValue(row[i], variables[i].type)
+  }
   Object.assign(data, sortedData({ ...data, variables, rows, time: undefined }, keys.map((_, i) => i)))
   return [{ title: 'Collapse', lines: ['Number of obs = ' + rows.length] }]
 }
@@ -194,11 +209,36 @@ function metadata(data: Data, command: Command): Result[] {
     if (indices.some(i => isString(data.variables[i]))) throw new Error('值标签只能关联数值变量。')
     if (name && (!data.valueLabels || !Object.hasOwn(data.valueLabels, name))) throw new Error('找不到值标签 ' + name + '。')
     indices.forEach(i => attach(data.variables[i], name, command.options.has('nofix')))
-  } else throw new Error('label 支持 variable、define、values。')
+  } else if (['dir', 'list', 'drop'].includes(action)) {
+    allowOptions(command)
+    const definitions = data.valueLabels ?? {}
+    const selected: string[] = []
+    if (args.accept('_all')) {
+      args.done()
+      selected.push(...Object.keys(definitions))
+    } else {
+      while (args.peek()) selected.push(args.name())
+      if (action === 'drop' && !selected.length) throw new Error('label drop 需要标签名或 _all。')
+      if (action === 'dir' && selected.length) throw new Error('label dir 不接受额外参数。')
+      if (!selected.length) selected.push(...Object.keys(definitions))
+    }
+    if (selected.some(name => !Object.hasOwn(definitions, name))) throw new Error('找不到指定的值标签。')
+    if (action === 'dir') return [{ title: 'Label dir', lines: selected }]
+    if (action === 'list') return selected.map(name => ({
+      title: name, headers: ['Value', 'Label'], rows: Object.entries(definitions[name]).map(([code, label]) => [Number(code), label]),
+    }))
+    // Preserve variable-to-label names so a later label define can reattach them.
+    for (const name of selected) {
+      delete definitions[name]
+      data.variables.filter(v => v.valueLabel === name).forEach(v => { v.labels = undefined })
+    }
+  } else throw new Error('label 支持 variable、define、values、dir、list 和 drop。')
   return [{ title: 'Label ' + action }]
 }
 
 export function dataCommand(data: Data, command: Command, sample: Obs[]) {
+  if (command.name === 'isid') return isid(data, command)
+  if (command.name === 'recode') return recode(data, command, sample)
   if (command.name === 'collapse') return collapse(data, command, sample)
   if (command.name === 'duplicates') return duplicates(data, command, sample)
   return metadata(data, command)

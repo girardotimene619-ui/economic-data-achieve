@@ -1,4 +1,4 @@
-export type Token = { kind: 'word' | 'number' | 'string' | 'symbol' | 'format'; text: string }
+export type Token = { kind: 'word' | 'number' | 'string' | 'symbol' | 'format'; text: string; space?: boolean }
 
 const aliases: Record<string, string> = {
   des: 'describe', desc: 'describe', d: 'describe', codeb: 'codebook', l: 'list', li: 'list',
@@ -11,11 +11,11 @@ const commands = new Set([
   'sort', 'gsort', 'reshape', 'destring', 'tostring', 'encode', 'decode', 'misstable', 'summarize', 'tabstat',
   'tabulate', 'correlate', 'pwcorr', 'ttest', 'regress', 'estat', 'predict', 'test', 'lincom',
   'logit', 'probit', 'margins', 'xtreg', 'xtset', 'tsset', 'areg', 'ivregress', 'estimates', 'set', 'local', 'global',
-  'preserve', 'restore', 'collapse', 'duplicates', 'assert', 'newey', 'ranksum', 'anova', 'xtsum', 'xttest0', 'hausman', 'return', 'ereturn', 'display', 'format', 'label', 'order',
+  'preserve', 'restore', 'collapse', 'duplicates', 'assert', 'newey', 'ranksum', 'anova', 'xtsum', 'xttest0', 'hausman', 'return', 'ereturn', 'display', 'format', 'label', 'order', 'isid', 'recode', 'save', 'use', 'merge', 'append', 'scalar', 'matrix',
 ])
 export const commandNames = [...commands]
 export const isName = (name: string) => /^[a-zA-Z_][a-zA-Z_0-9]{0,31}$/.test(name)
-export const reservedNames = new Set(['_n', '_N', '_all', '_b', '_se', '_cons', '_skip', 'if', 'in', 'using', 'with', 'byte', 'int', 'long', 'float', 'double', 'strL'])
+export const reservedNames = new Set(['_n', '_N', '_all', '_rc', '_b', '_se', '_cons', '_skip', 'if', 'in', 'using', 'with', 'byte', 'int', 'long', 'float', 'double', 'strL'])
 export const isVariableName = (name: string) => isName(name) && !reservedNames.has(name) && !/^str\d+$/.test(name)
 
 export function lex(input: string): Token[] {
@@ -23,20 +23,21 @@ export function lex(input: string): Token[] {
   let position = 0
   while (position < input.length) {
     const rest = input.slice(position)
+    const space = position > 0 && /\s/.test(input[position - 1])
     const whitespace = /^\s+/.exec(rest)
     if (whitespace) { position += whitespace[0].length; continue }
     if (rest.startsWith('//')) break
     const string = /^"([^"\r\n]*)"/.exec(rest)
-    if (string) { tokens.push({ kind: 'string', text: string[1] }); position += string[0].length; continue }
+    if (string) { tokens.push({ kind: 'string', text: string[1], space }); position += string[0].length; continue }
     const format = /^%-?\d+\.\d+[A-Za-z]+/.exec(rest)
     const word = /^[A-Za-z_][A-Za-z_0-9]*(?:\.[A-Za-z_][A-Za-z_0-9]*)*/.exec(rest)
     const number = /^(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?/.exec(rest)
-    const symbol = /^(?:##|==|!=|~=|<=|>=|\(|\)|\[|\]|,|:|\/|[.+*^=#<>!~&|-])/.exec(rest)
+    const symbol = /^(?:##|==|!=|~=|<=|>=|\(|\)|\[|\]|,|:|\/|\\|'|[.?+*^=#<>!~&|-])/.exec(rest)
     const token = format ? { kind: 'format' as const, text: format[0] } : word ? { kind: 'word' as const, text: word[0] } :
       number ? { kind: 'number' as const, text: number[0] } : symbol ? { kind: 'symbol' as const, text: symbol[0] } : undefined
     if (!token) throw new Error('无法识别语法，位置 ' + (position + 1) + '。')
     position += token.text.length
-    tokens.push(token)
+    tokens.push({ ...token, space })
   }
   return tokens
 }
@@ -82,8 +83,9 @@ function sections(tokens: Token[], wanted: string[]) {
   const parts = new Map<string, Token[]>([['args', []]])
   let current = 'args'
   let depth = 0
-  for (const token of tokens) {
-    if (!depth && token.kind !== 'string' && wanted.includes(token.text)) {
+  for (const [index, token] of tokens.entries()) {
+    const weight = token.text === '[' && tokens[index + 1]?.kind === 'word' && tokens[index + 2]?.text === '='
+    if ((token.text !== '[' || weight) && !depth && token.kind !== 'string' && wanted.includes(token.text)) {
       if (parts.has(token.text)) throw new Error('重复的命令限定 ' + token.text + '。')
       current = token.text
       parts.set(current, [])
@@ -144,7 +146,7 @@ export function parse(text: string): Command {
   const rawName = prefix.name()
   const name = Object.hasOwn(aliases, rawName) ? aliases[rawName] : rawName
   if (!commands.has(name)) throw new Error('当前兼容范围不支持命令 ' + rawName + '。')
-  const parts = sections(tokens.slice(prefix.index), ['if', 'in', '[', ','])
+  const parts = sections(tokens.slice(prefix.index), ['display', 'scalar', 'matrix'].includes(name) ? [','] : ['if', 'in', '[', ','])
   const command = {
     name, arguments: parts.get('args')!, condition: parts.get('if'), range: parts.get('in'), weight: parts.get('['),
     options: readOptions(parts.get(',') ?? []), by,
@@ -159,18 +161,4 @@ export function allowOptions(command: Command, flags: string[] = [], valued: str
   for (const [name, value] of command.options) {
     if (!(value === null ? flags : valued).includes(name)) throw new Error('不支持或参数形式无效的选项 ' + name + '。')
   }
-}
-
-export function logicalLines(text: string) {
-  const lines: string[] = []
-  let continued = ''
-  for (const raw of text.split(/\r?\n/)) {
-    const line = raw.trim()
-    if (!line || line.startsWith('*') || line.startsWith('//')) continue
-    if (/^(?:[^"/]|"[^"]*"|\/(?!\/))+\/\/\/$/.test(line)) { continued += line.slice(0, -3).trim() + ' '; continue }
-    lines.push(continued + line)
-    continued = ''
-  }
-  if (continued) throw new Error('输入末尾的 /// 续行缺少下一行。')
-  return lines
 }

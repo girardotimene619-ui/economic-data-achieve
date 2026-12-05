@@ -46,8 +46,8 @@ function summarize(data: Data, command: Command, rows: number[]): Result[] {
   })
 }
 
-function tabstat(data: Data, command: Command, rows: number[]): Result {
-  allowOptions(command, [], ['statistics', 'stat', 'columns'])
+function tabstat(data: Data, command: Command, rows: number[]): Result[] {
+  allowOptions(command, ['save', 'casewise', 'nototal', 'missing'], ['statistics', 'stat', 'columns', 'by'])
   const columns = varlist(data, command.arguments)
   if (!columns.length) throw new Error('tabstat 需要变量列表。')
   const options = command.options.get('statistics') ?? command.options.get('stat')
@@ -57,8 +57,21 @@ function tabstat(data: Data, command: Command, rows: number[]): Result {
   const style = layout?.map(token => token.text).join('') ?? 'statistics'
   if (command.options.has('statistics') && command.options.has('stat')) throw new Error('statistics 与 stat 不能重复指定。')
   if (layout && (layout.length !== 1 || layout[0].kind !== 'word' || !['statistics', 'variables'].includes(style))) throw new Error('columns() 仅支持 statistics 或 variables。')
-  const matrix = columns.map(index => {
-    const sample = values(data, index, rows), m = moments(sample)
+  const groupTokens = command.options.get('by')
+  const group = groupTokens ? new Cursor(groupTokens) : undefined
+  const groupIndex = group ? variable(data, group.name()) : undefined
+  group?.done()
+  if (groupIndex === undefined && (command.options.has('nototal') || command.options.has('missing'))) {
+    throw new Error('tabstat 的 nototal 和 missing 选项需要 by()。')
+  }
+  const eligible = rows.filter(index => {
+    const row = data.rows[index]
+    return (!command.options.has('casewise') || columns.every(col => !missing(row[col]))) &&
+      (groupIndex === undefined || command.options.has('missing') || !missing(row[groupIndex]))
+  })
+  if (!eligible.length) throw new Error('tabstat 没有有效观测。')
+  const calculate = (selected: number[]) => columns.map(index => {
+    const sample = values(data, index, selected), m = moments(sample)
     const sorted = ordered(sample)
     const fields: Record<string, number | null> = {
       n: m.n, count: m.n, sum: m.sum, mean: m.mean, sd: m.variance === null ? null : Math.sqrt(m.variance),
@@ -72,9 +85,36 @@ function tabstat(data: Data, command: Command, rows: number[]): Result {
     })
   })
   const variables = names(data, columns)
-  return style === 'variables'
-    ? { title: 'Summary statistics', headers: ['Statistic', ...variables], rows: stats.map((stat, i) => [stat, ...matrix.map(row => row[i])]) }
-    : { title: 'Summary statistics', headers: ['Variable', ...stats], rows: matrix.map((row, i) => [variables[i], ...row]) }
+  const tables: Result[] = []
+  const scalars: NonNullable<Result['returned']> = {}
+  const matrices: NonNullable<Result['matrices']> = {}
+  const add = (name: string, label: string, selected: number[]) => {
+    const matrix = calculate(selected)
+    const transposed = stats.map((_, i) => matrix.map(row => row[i]))
+    if (command.options.has('save')) matrices[name] = transposed
+    tables.push(style === 'variables'
+      ? { title: label, headers: ['Statistic', ...variables], rows: stats.map((stat, i) => [stat, ...transposed[i]]) }
+      : { title: label, headers: ['Variable', ...stats], rows: matrix.map((row, i) => [variables[i], ...row]) })
+  }
+  if (groupIndex !== undefined) {
+    const groups = new Map<Value, number[]>()
+    for (const index of eligible) {
+      const key = data.rows[index][groupIndex]
+      const indices = groups.get(key) ?? []
+      indices.push(index)
+      groups.set(key, indices)
+    }
+    if (groups.size > 1000) throw new Error('tabstat 最多支持 1,000 个分组。')
+    const orderedGroups = [...groups.keys()].sort(compare)
+    orderedGroups.forEach((key, i) => {
+      const name = renderNumber(labels(data, groupIndex, key))
+      if (command.options.has('save')) scalars['name' + (i + 1)] = name
+      add('Stat' + (i + 1), data.variables[groupIndex].name + ' = ' + name, groups.get(key)!)
+    })
+  }
+  if (!command.options.has('nototal')) add('StatTotal', group ? 'Total' : 'Summary statistics', eligible)
+  if (command.options.has('save')) Object.assign(tables.at(-1)!, { returned: scalars, matrices })
+  return tables
 }
 
 function tabulate(data: Data, command: Command, rows: number[]): Result[] {
@@ -188,7 +228,11 @@ function correlations(data: Data, command: Command, rows: number[]): Result[] {
   const output = [result('Pearson correlations', 'r'),
     ...(command.options.has('sig') ? [result('Two-sided significance', 'p')] : []),
     ...(command.options.has('obs') ? [result('Number of observations', 'n')] : [])]
-  if (!pairwise) output[0].returned = { N: sample.length, ...(cols.length === 2 ? { rho: pairs[1][0].r } : {}) }
+  if (!pairwise) {
+    output[0].returned = { N: sample.length, ...(cols.length === 2 ? { rho: pairs[1][0].r } : {}) }
+    const matrix = cols.map((_, i) => cols.map((_, j) => pairs[Math.max(i, j)][Math.min(i, j)].r))
+    if (matrix.every(row => row.every(value => value !== null))) output[0].matrices = { C: matrix as number[][] }
+  }
   return output
 }
 
@@ -276,7 +320,7 @@ export const statistics = new Set(['describe', 'codebook', 'list', 'count', 'mis
 export function stats(data: Data, command: Command, rows: number[]): Result[] {
   switch (command.name) {
     case 'summarize': return summarize(data, command, rows)
-    case 'tabstat': return [tabstat(data, command, rows)]
+    case 'tabstat': return tabstat(data, command, rows)
     case 'tabulate': return tabulate(data, command, rows)
     case 'correlate':
     case 'pwcorr': return correlations(data, command, rows)

@@ -1,0 +1,204 @@
+import { assertNew, compare, isString, type Data, type Value, type Variable } from './dataset'
+import { readDta, writeDta } from './dta'
+import { allowOptions, Cursor, type Command, type Token } from './syntax'
+
+export const fileCommands = new Set(['use', 'save', 'append', 'merge'])
+const missing = (v: Variable): Value => isString(v) ? '' : null
+const size = 64 * 1024 * 1024
+export const filename = (name: string, suffix: 'dta' | 'do' = 'dta') => {
+  if (!name || name.length > 180 || /[\\/:*?"<>|$\x60\u0000-\u001f]/.test(name) ||
+      /^\.|[. ]$/.test(name) || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])\b/i.test(name)) {
+    throw new Error('请使用会话内的文件名，不能使用目录、绝对路径或设备名称。')
+  }
+  return /\.[^.]+$/.test(name) ? name.endsWith('.' + suffix) ? name : rejectSuffix(suffix) : name + '.' + suffix
+}
+function rejectSuffix(suffix: string): never { throw new Error('只接受 .' + suffix + ' 文件。') }
+
+function path(args: Cursor) {
+  const token = args.take()
+  if (token.kind !== 'string' && token.kind !== 'word') throw new Error('需要会话中的 DTA 文件名。')
+  const name = filename(token.text)
+  args.done()
+  return name
+}
+
+function identifier(tokens: Token[]) {
+  const args = new Cursor(tokens)
+  const name = args.name()
+  args.done()
+  return name
+}
+
+function combineType(a: Variable, b: Variable) {
+  if (isString(a)) {
+    if (a.type === 'strL' || b.type === 'strL') return 'strL'
+    return `str${Math.max(Number(a.type.slice(3)), Number(b.type.slice(3)))}` as const
+  }
+  const ranks = ['byte', 'int', 'long', 'float', 'double'] as const
+  if (a.type === 'long' && b.type === 'float' || a.type === 'float' && b.type === 'long') return 'double'
+  return ranks[Math.max(ranks.indexOf(a.type as typeof ranks[number]), ranks.indexOf(b.type as typeof ranks[number]))]
+}
+
+function layout(master: Data, using: Data, force = false) {
+  const variables = master.variables.map(v => ({ ...v }))
+  const valueLabels = { ...using.valueLabels, ...master.valueLabels }
+  const types = new Map(variables.map((v, i) => [v.name, i]))
+  const mapping = using.variables.map(v => {
+    const index = types.get(v.name)
+    if (index === undefined) {
+      const label = v.valueLabel ? valueLabels[v.valueLabel] : undefined
+      variables.push({ ...v, labels: label })
+      return variables.length - 1
+    }
+    if (isString(v) !== isString(variables[index])) {
+      if (force) return -1
+      throw new Error('文件中同名变量的字符串与数值类型冲突：' + v.name)
+    }
+    variables[index].type = combineType(variables[index], v)
+    return index
+  })
+  const blank = variables.map(missing)
+  return { variables, valueLabels, blank, mapping }
+}
+
+function checkUnique(keys: string[], label: string) {
+  if (new Set(keys).size !== keys.length) throw new Error(label + '中的键不能唯一识别观测。')
+}
+
+export class SessionFiles {
+  private readonly files = new Map<string, Uint8Array<ArrayBuffer>>()
+  readonly inputs = new Map<string, Uint8Array<ArrayBuffer>>()
+  private clean = new WeakSet<Data>()
+
+  constructor(initial: Data) { this.clean.add(initial) }
+
+  import(name: string, bytes: Uint8Array<ArrayBuffer>) {
+    const key = filename(name)
+    if (bytes.byteLength > size) throw new Error('DTA 文件上限为 64 MiB。')
+    if (this.files.has(key)) throw new Error('会话中已有文件 ' + key + '。')
+    readDta(bytes)
+    this.files.set(key, bytes)
+    this.inputs.set(key, bytes)
+    return key
+  }
+  names() { return [...this.files.keys()].filter(name => !name.startsWith('__eda_virtual_')) }
+
+  outputs() { return new Map(this.names().filter(name => this.files.get(name) !== this.inputs.get(name)).map(name => [name, this.files.get(name)!])) }
+
+  get(name: string) {
+    const bytes = this.files.get(filename(name))
+    if (!bytes) throw new Error('会话中找不到文件 ' + name + '。请先导入或保存。')
+    return bytes
+  }
+
+  execute(data: Data, command: Command): { data: Data; lines: string[] } {
+    const args = new Cursor(command.arguments)
+    if (command.name === 'save' || command.name === 'use') {
+      const save = command.name === 'save'
+      allowOptions(command, save ? ['replace'] : ['clear'])
+      if (!save) args.accept('using')
+      const key = path(args)
+      if (save) {
+        if (this.files.has(key) && !command.options.has('replace')) throw new Error('会话内文件已存在。使用 save ..., replace 覆盖。')
+        const bytes = writeDta(data)
+        if (bytes.byteLength > size) throw new Error('DTA 文件上限为 64 MiB。')
+        this.files.set(key, bytes)
+        this.clean.add(data)
+        return { data, lines: [key, ...(data.time || data.reshape ? ['会话的面板、时间或 reshape 声明未写入 DTA。重新载入后需重新声明。'] : [])] }
+      }
+      if (!this.clean.has(data) && !command.options.has('clear')) {
+        throw new Error('工作数据有未保存的更改。请先保存或使用 use ..., clear。')
+      }
+      const next = readDta(this.get(key))
+      this.clean.add(next)
+      return { data: next, lines: [key, next.rows.length + ' observations'] }
+    }
+    const merge = command.name === 'merge'
+    allowOptions(command, merge ? ['nogen', 'nogenerate', 'force'] : ['force'], merge ? ['keep', 'generate'] : ['generate'])
+    const masterKeys: number[] = []
+    let cardinality = ''
+    if (merge) {
+      cardinality = args.take().text
+      args.expect(':')
+      cardinality += ':' + args.take().text
+      if (!['1:1', '1:m', 'm:1'].includes(cardinality)) throw new Error('merge 支持 1:1、1:m 和 m:1。')
+      while (!args.accept('using')) {
+        const key = args.name()
+        const index = data.variables.findIndex(v => v.name === key)
+        if (index < 0 || masterKeys.includes(index)) throw new Error('merge 键不存在或重复：' + key)
+        masterKeys.push(index)
+      }
+      if (!masterKeys.length) throw new Error('merge 需要键变量。')
+    } else args.expect('using')
+    const using = readDta(this.get(path(args)))
+    const { variables, valueLabels, blank, mapping } = layout(data, using, command.options.has('force'))
+    const generate = command.options.get('generate')
+    const nogen = command.options.has('nogen') || command.options.has('nogenerate')
+    if (nogen && generate || command.options.has('nogen') && command.options.has('nogenerate')) {
+      throw new Error('不能同时指定互斥的 merge 结果变量选项。')
+    }
+    const status = generate ? identifier(generate) : merge && !nogen ? '_merge' : undefined
+    if (status) {
+      assertNew({ ...data, variables }, status)
+      const labels = merge ? { '1': 'Master only (1)', '2': 'Using only (2)', '3': 'Matched (3)' } : undefined
+      if (labels) Object.defineProperty(valueLabels, status, { value: labels, enumerable: true, configurable: true, writable: true })
+      variables.push({ name: status, type: 'byte', label: merge ? 'Matching result from merge' : 'Source file',
+        ...(labels ? { valueLabel: status, labels } : {}) })
+    }
+    function masterRow(row: Value[]) { return [...row, ...blank.slice(row.length)] }
+    function usingRow(row: Value[], master?: Value[]) {
+      const result = master ? masterRow(master) : [...blank]
+      mapping.forEach((column, from) => {
+        if (column >= 0 && (!master || column >= master.length)) result[column] = row[from]
+      })
+      return result
+    }
+    const rows: Value[][] = []
+    const counts = [0, 0, 0, 0]
+    const keep = command.options.get('keep')?.map(token => {
+      const keys: Record<string, number> = { master: 1, using: 2, match: 3, '1': 1, '2': 2, '3': 3 }
+      if (token.kind === 'string' || !Object.hasOwn(keys, token.text)) throw new Error('merge keep() 支持 master、using、match 或 1、2、3。')
+      return keys[token.text]
+    })
+    function emit(row: Value[], code: number) {
+      if (keep && !keep.includes(code)) return
+      if (status) row.push(code)
+      rows.push(row)
+      counts[code]++
+    }
+    let sorted: string[] = []
+    if (!merge) {
+      data.rows.forEach(row => emit(masterRow(row), 0))
+      using.rows.forEach(row => emit(usingRow(row), 1))
+    } else {
+      const usingKeys = masterKeys.map(key => using.variables.findIndex(v => v.name === data.variables[key].name))
+      if (usingKeys.some(key => key >= 0 && mapping[key] < 0)) throw new Error('merge 键类型冲突，force 只适用于非键变量。')
+      if (usingKeys.some(key => key < 0)) throw new Error('using 文件缺少 merge 键。')
+      const keys = (rows: Data['rows'], indices: number[]) => rows.map(row => JSON.stringify(indices.map(i => row[i])))
+      const masterIds = keys(data.rows, masterKeys)
+      const usingIds = keys(using.rows, usingKeys)
+      if (cardinality.startsWith('1:')) checkUnique(masterIds, '主数据')
+      if (cardinality.endsWith(':1')) checkUnique(usingIds, 'using 数据')
+      const indexed = new Map<string, number[]>()
+      usingIds.forEach((key, i) => {
+        const found = indexed.get(key)
+        if (found) found.push(i)
+        else indexed.set(key, [i])
+      })
+      const matched = new Set<number>()
+      data.rows.forEach((row, i) => {
+        const found = indexed.get(masterIds[i])
+        if (!found) emit(masterRow(row), 1)
+        else found.forEach(j => { emit(usingRow(using.rows[j], row), 3); matched.add(j) })
+      })
+      using.rows.forEach((row, i) => { if (!matched.has(i)) emit(usingRow(row), 2) })
+      rows.sort((a, b) => {
+        for (const col of masterKeys) { const order = compare(a[col], b[col]); if (order) return order }
+        return 0
+      })
+      sorted = masterKeys.map(key => variables[key].name)
+    }
+    const lines = merge ? ['Master only = ' + counts[1], 'Using only = ' + counts[2], 'Matched = ' + counts[3]] : [rows.length + ' observations']
+    return { data: { variables, valueLabels, rows, sorted }, lines }
+  }
+}

@@ -1,28 +1,37 @@
 import { asNumber } from '../services/tabular/table'
 import { assertNew, compare, isString, numeric, sortedData, sorting, storeValue, stringType, utf8Length, variable, varlist, type Data, type Storage, type Value } from './dataset'
+import { formatValue, readFormat } from './displayFormat'
 import { expression, type Obs, type StoredResult } from './expression'
 import { moments, quantile, type Result } from './results'
 import { reshape } from './reshape'
-import { allowOptions, Cursor, type Command } from './syntax'
+import { allowOptions, Cursor, isVariableName, type Command } from './syntax'
 
 const result = (title: string, line?: string): Result[] => [{ title, lines: line ? [line] : undefined }]
 export const operations = new Set(['generate', 'replace', 'rename', 'drop', 'keep', 'egen', 'sort', 'gsort', 'reshape', 'destring', 'tostring', 'encode', 'decode', 'xtset', 'tsset'])
 
-function assign(data: Data, index: number, name: string, storage: Storage | undefined, samples: Map<number, Value>) {
-  const replacing = index >= 0
-  const variableType = replacing ? data.variables[index].type : storage
-  const values = [...samples.values()]
-  const string = variableType ? variableType.startsWith('str') : values.some(value => typeof value === 'string')
-  const type = variableType ?? (string ? stringType(values.reduce<number>((width, value) => Math.max(width, typeof value === 'string' ? utf8Length(value) : 0), 1)) : 'float')
-  if (replacing) {
-    if (data.time && [data.time.panel, data.time.time].includes(name)) throw new Error('请先清除时间或面板声明，再修改声明变量。')
-    if (data.sorted.includes(name)) data.sorted = data.sorted.slice(0, data.sorted.indexOf(name))
-    samples.forEach((value, row) => { data.rows[row][index] = storeValue(value, type) })
-  } else {
-    data.variables.push({ name, type, label: '' })
-    data.rows.forEach((row, i) => row.push(samples.has(i) ? storeValue(samples.get(i)!, type) : string ? '' : null))
+function replaceValue(data: Data, index: number, row: number, value: Value) {
+  const field = data.variables[index]
+  let type = field.type
+  if (isString(field) && typeof value === 'string' && type !== 'strL' && utf8Length(value) > Number(type.slice(3))) {
+    type = stringType(utf8Length(value))
+  } else if (!isString(field) && typeof value === 'number') {
+    if ((type === 'byte' || type === 'int' || type === 'long') && !Number.isInteger(value)) type = 'double'
+    if (type === 'byte' && (value < -127 || value > 100)) type = 'int'
+    if (type === 'int' && (value < -32767 || value > 32740)) type = 'long'
+    if (type === 'long' && (value < -2147483647 || value > 2147483620)) type = 'double'
+    if (type === 'float' && Math.abs(value) > 1.7014117331926443e38) type = 'double'
   }
-  return result(replacing ? 'Replace' : 'Generate', name + ' · ' + type + ' · ' + samples.size + ' obs')
+  data.rows[row][index] = storeValue(value, type)
+  field.type = type
+}
+
+function assign(data: Data, name: string, storage: Storage | undefined, samples: Map<number, Value>) {
+  const values = [...samples.values()]
+  const string = storage ? storage.startsWith('str') : values.some(value => typeof value === 'string')
+  const type = storage ?? (string ? stringType(values.reduce<number>((width, value) => Math.max(width, typeof value === 'string' ? utf8Length(value) : 0), 1)) : 'float')
+  data.variables.push({ name, type, label: '' })
+  data.rows.forEach((row, i) => row.push(samples.has(i) ? storeValue(samples.get(i)!, type) : string ? '' : null))
+  return result('Generate', name + ' · ' + type + ' · ' + samples.size + ' obs')
 }
 
 export function sampleFor(data: Data, command: Command, all: Obs[], stored?: StoredResult) {
@@ -45,8 +54,8 @@ export function sampleFor(data: Data, command: Command, all: Obs[], stored?: Sto
   return all.filter(item => item.position + 1 >= start && item.position + 1 <= end && (!condition || numeric(condition(item)) !== 0))
 }
 
-function generate(data: Data, command: Command, sample: Obs[], stored?: StoredResult) {
-  allowOptions(command, [], command.name === 'egen' ? ['by'] : [])
+function generate(data: Data, command: Command, sample: Obs[], stored?: StoredResult, random?: () => number) {
+  if (command.name !== 'egen') allowOptions(command)
   const args = new Cursor(command.arguments)
   let name = args.name()
   let storage: Storage | undefined
@@ -61,15 +70,28 @@ function generate(data: Data, command: Command, sample: Obs[], stored?: StoredRe
   args.expect('=')
   if (command.name !== 'egen') {
     const remaining = command.arguments.slice(args.index)
-    if (replace && remaining.some(token => /^[LFD]\d*\./.test(token.text))) throw new Error('replace 中的时间序列运算符暂未支持。')
-    const evaluate = expression(data, remaining, { stored, runningSum: true })
-    return assign(data, col, replace ? data.variables[col].name : name, storage, new Map(sample.map(obs => [obs.index, evaluate(obs)])))
+    const evaluate = expression(data, remaining, { stored, random, runningSum: true })
+    if (replace) {
+      const field = data.variables[col]
+      if (data.time && [data.time.panel, data.time.time].includes(field.name)) throw new Error('请先清除时间或面板声明，再修改声明变量。')
+      const sorted = data.sorted.indexOf(field.name)
+      if (sorted >= 0) data.sorted = data.sorted.slice(0, sorted)
+      for (const obs of sample) replaceValue(data, col, obs.index, evaluate(obs))
+      return result('Replace', field.name + ' · ' + field.type + ' · ' + sample.length + ' obs')
+    }
+    return assign(data, name, storage, new Map(sample.map(obs => [obs.index, evaluate(obs)])))
   }
   const fn = args.name()
-  if (!['mean', 'total', 'count', 'min', 'max', 'median', 'sd'].includes(fn)) throw new Error('不支持 egen 函数 ' + fn + '()。')
   args.expect('(')
   const argTokens = command.arguments.slice(args.index, -1)
   if (command.arguments.at(-1)?.text !== ')') throw new Error('egen 函数缺少右括号。')
+  const rowFns = ['rowtotal', 'rowmean', 'rowmin', 'rowmax', 'rowsd', 'rowmedian', 'rowmiss', 'rownonmiss']
+  if (rowFns.includes(fn) || fn === 'group' || fn === 'tag' || fn === 'rank') {
+    const output = egenValues(data, fn, argTokens, command, sample, stored)
+    return assign(data, name, storage, output)
+  }
+  if (!['mean', 'total', 'count', 'min', 'max', 'median', 'sd'].includes(fn)) throw new Error('不支持 egen 函数 ' + fn + '()。')
+  allowOptions(command, [], ['by'])
   const evaluate = expression(data, argTokens, { stored })
   const by = command.options.get('by')
   if (by && command.by) throw new Error('egen 不能同时指定 by() 和 by 前缀。')
@@ -91,12 +113,88 @@ function generate(data: Data, command: Command, sample: Obs[], stored?: StoredRe
     const value = summaries[fn as keyof typeof summaries]
     items.forEach(obs => output.set(obs.index, value))
   }
-  return assign(data, col, name, storage, output)
+  return assign(data, name, storage, output)
+}
+
+function egenValues(data: Data, fn: string, tokens: Command['arguments'], command: Command, sample: Obs[], stored?: StoredResult) {
+  allowOptions(command, ['group', 'tag', 'rowtotal'].includes(fn) ? ['missing'] : [], fn === 'rank' ? ['by'] : [])
+  const output = new Map<number, Value>()
+  const absent = (value: Value) => value === null || value === ''
+  if (fn === 'rank') {
+    const evaluate = expression(data, tokens, { stored })
+    const keys = varlist(data, command.options.get('by') ?? [])
+    const groups = new Map<string, { value: number; index: number }[]>()
+    for (const obs of sample) {
+      const value = numeric(evaluate(obs))
+      if (value === null) continue
+      const key = JSON.stringify(keys.map(col => data.rows[obs.index][col]))
+      const group = groups.get(key) ?? []
+      group.push({ value, index: obs.index })
+      groups.set(key, group)
+    }
+    for (const group of groups.values()) {
+      group.sort((a, b) => a.value - b.value)
+      for (let start = 0, end = 0; start < group.length; start = end) {
+        end = start + 1
+        while (end < group.length && group[start].value === group[end].value) end++
+        for (let i = start; i < end; i++) output.set(group[i].index, (start + 1 + end) / 2)
+      }
+    }
+    return output
+  }
+  const columns = varlist(data, tokens)
+  if (!columns.length) throw new Error('egen ' + fn + '() 需要变量列表。')
+  if (fn === 'group' || fn === 'tag') {
+    const rows = sample.map(({ index }) => ({ index, key: columns.map(col => data.rows[index][col]) }))
+    if (fn === 'group') rows.sort((a, b) => {
+      for (let i = 0; i < columns.length; i++) { const order = compare(a.key[i], b.key[i]); if (order) return order }
+      return 0
+    })
+    const groups = new Map<string, number>()
+    for (const { index, key } of rows) {
+      if (!command.options.has('missing') && key.some(absent)) {
+        if (fn === 'tag') output.set(index, 0)
+        continue
+      }
+      const id = JSON.stringify(key)
+      const code = groups.get(id)
+      if (code === undefined) groups.set(id, groups.size + 1)
+      output.set(index, fn === 'tag' ? Number(code === undefined) : groups.get(id)!)
+    }
+    return output
+  }
+  if (columns.some(col => isString(data.variables[col]))) throw new Error('该 egen 行统计函数需要数值变量。')
+  for (const { index } of sample) {
+    const numbers = columns.map(col => data.rows[index][col]).filter(value => value !== null) as number[]
+    if (fn === 'rowmiss' || fn === 'rownonmiss') {
+      output.set(index, fn === 'rowmiss' ? columns.length - numbers.length : numbers.length)
+      continue
+    }
+    const m = moments(numbers)
+    const summaries: Record<string, Value> = {
+      rowtotal: numbers.length || !command.options.has('missing') ? m.sum : null,
+      rowmean: m.mean, rowmin: m.min, rowmax: m.max,
+      rowsd: m.variance === null ? null : Math.sqrt(m.variance),
+      rowmedian: quantile(numbers.sort((a, b) => a - b), 50),
+    }
+    output.set(index, summaries[fn])
+  }
+  return output
 }
 
 function conversion(data: Data, command: Command, sample: Obs[]) {
   const encoding = command.name === 'encode' || command.name === 'decode'
-  allowOptions(command, encoding ? [] : ['replace'], encoding ? ['generate'] : ['generate', ...(command.name === 'destring' ? ['ignore'] : [])])
+  allowOptions(command,
+    encoding ? command.name === 'encode' ? ['noextend'] : [] : ['replace', 'force'],
+    command.name === 'destring' ? ['generate', 'ignore'] : command.name === 'tostring' ? ['generate', 'format'] :
+      command.name === 'encode' ? ['generate', 'label'] : ['generate'])
+  const force = command.options.has('force')
+  const formatTokens = command.options.get('format')
+  const format = formatTokens ? readFormat(formatTokens) : undefined
+  const labelTokens = command.options.get('label')
+  const labelCursor = labelTokens ? new Cursor(labelTokens) : undefined
+  const namedLabel = labelCursor?.name()
+  labelCursor?.done()
   const sources = varlist(data, command.arguments, command.name === 'destring')
   if (!sources.length || (encoding && sources.length !== 1)) throw new Error('转换需要有效的源变量列表。')
   const generate = command.options.get('generate')
@@ -106,6 +204,7 @@ function conversion(data: Data, command: Command, sample: Obs[]) {
   const ignore = command.options.get('ignore')
   if (ignore && (ignore.length !== 1 || ignore[0].kind !== 'string')) throw new Error('ignore() 需要一个带引号的字符串。')
   const changes: string[] = []
+  let forced = 0
   for (const col of sources) {
     const target = destination?.name()
     if (target) assertNew(data, target)
@@ -121,7 +220,23 @@ function conversion(data: Data, command: Command, sample: Obs[]) {
       ? [...new Set(sample.map(obs => data.rows[obs.index][col]).filter(value => value !== ''))].sort(compare) : []
     if (command.name === 'encode' && (!string || category.length > 65536)) throw new Error('encode 需要字符串变量，且标签数不得超过 65,536。')
     if (command.name === 'decode' && (string || !source.labels)) throw new Error('decode 需要带有值标签的数值变量。')
-    const codes = new Map(category.map((value, index) => [value, index + 1]))
+    const labelName = command.name === 'encode' ? namedLabel ?? target : undefined
+    const dictionaries: NonNullable<Data['valueLabels']> = data.valueLabels ??= Object.create(null)
+    const original = labelName && Object.hasOwn(dictionaries, labelName) ? dictionaries[labelName] : undefined
+    const dictionary = { ...original }
+    const codes = new Map<Value, number>()
+    if (labelName) {
+      const existing = Object.entries(dictionary).sort(([a], [b]) => Number(a) - Number(b))
+      existing.forEach(([code, text]) => { if (!codes.has(text)) codes.set(text, Number(code)) })
+      if (command.options.has('noextend') && !original) throw new Error('encode, noextend 需要已定义的值标签。')
+      let next = Math.max(0, ...existing.map(([code]) => Number(code))) + 1
+      for (const value of category) if (!codes.has(value)) {
+        if (original) throw new Error('值标签 ' + labelName + ' 缺少类别 ' + value + '。请先用 label define 添加代码。')
+        dictionary[next] = String(value)
+        codes.set(value, next++)
+      }
+      Object.defineProperty(dictionaries, labelName, { value: dictionary, configurable: true, writable: true, enumerable: true })
+    }
     const textOutput = command.name === 'decode' || command.name === 'tostring'
     const output = data.rows.map((row, i): Value => {
       if (!selected.has(i)) return textOutput ? '' : null
@@ -131,15 +246,23 @@ function conversion(data: Data, command: Command, sample: Obs[]) {
       if (command.name === 'tostring') {
         if (value === null) return '.'
         const number = numeric(value)!
-        if (!Number.isSafeInteger(number) || Math.abs(number) > 999999999) throw new Error('tostring 默认格式暂仅支持 9 位以内的整数。')
-        return String(number)
+        const text = format ? String(formatValue(number, format)) : Number.isSafeInteger(number) && Math.abs(number) <= 999999999 ? String(number) : undefined
+        if (text === undefined) throw new Error('tostring 非整数或长数字需要显式设置 format()。')
+        if (Number(text) !== number) {
+          if (!force) throw new Error('tostring 指定格式会丢失精度；请增大精度或显式指定 force。')
+          forced++
+        }
+        return text
       }
       const removed = ignore ? [...ignore[0].text].reduce((text, symbol) => text.split(symbol).join(''), String(value)) : String(value)
       const raw = removed.trim()
       if (!raw || raw === '.') return null
       const parsed = asNumber(raw)
-      if (parsed === undefined) throw new Error('变量 ' + source.name + ' 含不可逆的非数值字符。')
-      return parsed
+      if (parsed !== undefined) return parsed
+      if (/^\.[a-z]$/.test(raw)) throw new Error('扩展缺失值尚未支持。')
+      if (!force) throw new Error('变量 ' + source.name + ' 含不可逆的非数值字符。')
+      forced++
+      return null
     })
     let storage: Storage = textOutput ? stringType(output.reduce<number>((width, value) => Math.max(width, utf8Length(String(value))), 1)) : 'double'
     if (command.name === 'encode') storage = 'long'
@@ -152,7 +275,7 @@ function conversion(data: Data, command: Command, sample: Obs[]) {
       }
     }
     const metadata = { name: target ?? source.name, label: source.label, type: storage,
-      labels: category.length ? Object.fromEntries(category.map((item, index) => [index + 1, String(item)])) : undefined }
+      ...(labelName ? { valueLabel: labelName, labels: dictionary } : {}) }
     if (replace) {
       data.variables[col] = metadata
       data.rows.forEach((row, i) => { row[col] = storeValue(output[i], storage) })
@@ -164,28 +287,47 @@ function conversion(data: Data, command: Command, sample: Obs[]) {
     changes.push(metadata.name)
   }
   destination?.done()
-  return result(command.name, changes.join(' '))
+  return result(command.name, changes.join(' ') + (forced ? ' · ' + forced + ' forced conversions' : ''))
 }
 
-export function operate(data: Data, command: Command, sample: Obs[], stored?: StoredResult): Result[] {
+export function operate(data: Data, command: Command, sample: Obs[], stored?: StoredResult, random?: () => number): Result[] {
   const args = new Cursor(command.arguments)
   switch (command.name) {
     case 'generate':
     case 'replace':
-    case 'egen': return generate(data, command, sample, stored)
+    case 'egen': return generate(data, command, sample, stored, random)
     case 'reshape': return reshape(data, command)
     case 'rename': {
       allowOptions(command)
-      const index = variable(data, args.name())
-      const name = args.name()
+      const before: string[] = [], after: string[] = []
+      if (args.accept('(')) {
+        while (!args.accept(')')) before.push(args.name())
+        args.expect('(')
+        while (!args.accept(')')) after.push(args.name())
+      } else {
+        before.push(args.name())
+        after.push(args.name())
+      }
       args.done()
-      assertNew(data, name)
-      const old = data.variables[index].name
-      data.variables[index].name = name
-      data.sorted = data.sorted.map(v => v === old ? name : v)
-      if (data.time?.panel === old) data.time.panel = name
-      if (data.time?.time === old) data.time.time = name
-      return result('Rename', old + ' → ' + name)
+      if (!before.length || before.length !== after.length) throw new Error('批量 rename 需要相同数量的旧名称和新名称。')
+      const indices = before.map(name => variable(data, name))
+      if (new Set(indices).size !== indices.length || new Set(after).size !== after.length ||
+          after.some(name => !isVariableName(name) || data.variables.some((v, i) => v.name === name && !indices.includes(i)))) {
+        throw new Error('rename 包含重复、无效或已经使用的名称。')
+      }
+      const renames = new Map(indices.map((index, i) => [data.variables[index].name, after[i]]))
+      const renamed = (name: string) => renames.get(name) ?? name
+      indices.forEach((index, i) => { data.variables[index].name = after[i] })
+      data.sorted = data.sorted.map(renamed)
+      if (data.time) {
+        if (data.time.panel) data.time.panel = renamed(data.time.panel)
+        if (data.time.time) data.time.time = renamed(data.time.time)
+      }
+      if (data.reshape) {
+        data.reshape.i = data.reshape.i.map(renamed)
+        data.reshape.j = renamed(data.reshape.j)
+      }
+      return result('Rename', [...renames].map(([old, name]) => old + ' → ' + name).join(', '))
     }
     case 'drop':
     case 'keep': {
@@ -219,13 +361,13 @@ export function operate(data: Data, command: Command, sample: Obs[], stored?: St
         keys.push({ index: variable(data, args.name()), reverse })
       }
       if (!keys.length || new Set(keys.map(item => item.index)).size !== keys.length) throw new Error('需要互不重复的排序变量。')
-      if (command.name === 'gsort' && keys.some(key => key.reverse && data.rows.some(row => row[key.index] === null))) {
-        throw new Error('gsort 降序中的数值缺失值暂未支持。')
-      }
-      if (command.name === 'gsort' && new Set(data.rows.map(row => JSON.stringify(keys.map(key => row[key.index])))).size !== data.rows.length) {
-        throw new Error('gsort 的排序键必须唯一，以便在 Stata 中重现行顺序。')
-      }
-      data.rows = sorting(data, keys)
+      data.rows = command.name === 'gsort' ? [...data.rows].sort((a, b) => {
+        for (const { index, reverse } of keys) {
+          const order = compare(a[index], b[index])
+          if (order) return reverse && a[index] !== null && b[index] !== null ? -order : order
+        }
+        return 0
+      }) : sorting(data, keys)
       const firstReverse = keys.findIndex(key => key.reverse)
       data.sorted = (firstReverse < 0 ? keys : keys.slice(0, firstReverse)).map(key => data.variables[key.index].name)
       return result('Sort', keys.map(key => (key.reverse ? '-' : '') + data.variables[key.index].name).join(' '))

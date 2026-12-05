@@ -17,6 +17,7 @@ export interface Data {
   sorted: string[]
   observationOrder?: number
   valueLabels?: Record<string, Record<string, string>>
+  reshape?: { direction: string; stubs: string[]; i: string[]; j: string; string: boolean }
   time?: { panel?: string; time?: string; delta: number }
 }
 export const isString = (variable: Variable) => variable.type.startsWith('str')
@@ -83,8 +84,18 @@ export function varlist(data: Data, tokens: Token[], all = false) {
   const cursor = new Cursor(tokens)
   const resolved: number[] = []
   while (cursor.peek()) {
-    if (cursor.accept('_all') || cursor.accept('*')) {
+    if (cursor.accept('_all')) {
       resolved.push(...data.variables.map((_, index) => index))
+      continue
+    }
+    if (cursor.peek()?.text === '*' || cursor.peek()?.text === '?' ||
+        ['*', '?'].includes(tokens[cursor.index + 1]?.text) && !tokens[cursor.index + 1]?.space) {
+      let pattern = cursor.take().text
+      while (cursor.peek() && !cursor.peek().space && /^[A-Za-z_0-9*?]+$/.test(cursor.peek().text)) pattern += cursor.take().text
+      const match = new RegExp('^' + pattern.replaceAll('*', '.*').replaceAll('?', '.') + '$')
+      const indices = data.variables.flatMap((item, index) => match.test(item.name) ? [index] : [])
+      if (!indices.length) throw new Error('通配符没有匹配任何变量：' + pattern)
+      resolved.push(...indices)
       continue
     }
     const start = variable(data, cursor.name())

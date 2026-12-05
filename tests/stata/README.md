@@ -40,3 +40,19 @@ PowerShell 可先执行 `$env:EDA_STATA_ACTUAL = "tests/stata/actual-app.json"`�
 | `ECONOMIC_E2E_DEV=1 ECONOMIC_CHROMIUM=/usr/bin/chromium npm run test:e2e -- --grep 完整验收工作簿`（开发模式复跑） | 1 | 0 | 0 |
 
 TypeScript 类型检查和 Vite 生产构建均通过。当前仓库未配置 lint。原生 Stata 执行次数为 0。
+
+## 第二阶段
+
+继续复用完整印尼国际收支工作簿。额外的 pandas DTA 118 样例和 NumPy／SciPy 参考以 phase2 命名。默认 npm test 可离线运行。设置第一阶段的三个 EDA_STATA_* 环境变量，可包含公开样例与未舍入输出测试。
+
+~~~sh
+python tests/stata/phase2_reference.py
+EDA_PHASE2_DTA=/tmp/eda-phase2.dta npm test
+python tests/stata/phase2_reference.py /tmp/eda-phase2.dta
+EDA_PHASE2_BENCH=1 EDA_PHASE2_BENCH_REPORT=/tmp/eda-phase2-bench.json npx vitest run tests/unit/stata-phase2.test.ts
+npm run typecheck
+npm run build
+ECONOMIC_CHROMIUM=/usr/bin/chromium npm run test:e2e
+~~~
+
+[第二阶段交付与性能记录](../../docs/stata-phase2.md) · [当前兼容矩阵](../../docs/stata-compatibility.md)

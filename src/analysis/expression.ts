@@ -1,9 +1,10 @@
-import { compare, MAX_DOUBLE, numeric, timeReader, variable, type Data, type Value } from './dataset'
+import { compare, isString, MAX_DOUBLE, numeric, timeReader, utf8Length, variable, type Data, type Value } from './dataset'
+import { reference, type MatrixLookup } from './matrices'
 import { Cursor, type Token } from './syntax'
 
 export interface Obs { index: number; position: number; size: number; group?: number }
-export type StoredResult = (kind: 'r' | 'e', key: string, obs: Obs) => Value
-export interface ExpressionOptions { stored?: StoredResult; runningSum?: boolean }
+export type StoredResult = (kind: 'r' | 'e' | '_b' | '_se' | 'c' | 'scalar', key: string, obs: Obs) => Value
+export interface ExpressionOptions { stored?: StoredResult; runningSum?: boolean; random?: () => number; matrix?: MatrixLookup }
 export type Evaluate = (obs: Obs) => Value
 export const truth = (value: Value) => numeric(value) !== 0
 const finite = (value: number) => Number.isFinite(value) && Math.abs(value) < MAX_DOUBLE ? value : null
@@ -38,7 +39,20 @@ function binary(operator: string, left: Value, right: Value): Value {
   throw new Error('未知运算符。')
 }
 
-function fn(name: string, args: Evaluate[]): Evaluate {
+function fn(name: string, args: Evaluate[], random?: () => number): Evaluate {
+  if (name === 'runiform' && !args.length && random) return random
+  if (name === 'mod' && args.length === 2) return obs => {
+    const x = numeric(args[0](obs)), y = numeric(args[1](obs))
+    return x === null || y === null || y === 0 ? null : finite(x - y * Math.floor(x / y))
+  }
+  if (['strlen', 'ustrlen', 'strtrim', 'strlower', 'strupper'].includes(name) && args.length === 1) return obs => {
+    const text = args[0](obs)
+    if (typeof text !== 'string') throw new Error(name + '() 需要字符串。')
+    if (name === 'strlen') return utf8Length(text)
+    if (name === 'ustrlen') return Array.from(text).length
+    if (name === 'strtrim') return text.replace(/^ +| +$/g, '')
+    return text.replace(/[a-z]/gi, char => name === 'strlower' ? char.toLowerCase() : char.toUpperCase())
+  }
   if (Object.hasOwn(math, name) && args.length === 1) return obs => {
     const value = numeric(args[0](obs))
     return value === null ? null : finite(math[name](value))
@@ -72,6 +86,19 @@ function fn(name: string, args: Evaluate[]): Evaluate {
 export function expression(data: Data, tokens: Token[], options: ExpressionOptions = {}): Evaluate {
   const cursor = new Cursor(tokens)
   const temporal = timeReader(data)
+  function matrixElement(name: string, close: string): Evaluate {
+    const row = parse(1)
+    cursor.expect(',')
+    const column = parse(1)
+    cursor.expect(close)
+    if (!options.matrix) throw new Error('此命令不支持索引矩阵。')
+    const matrix = options.matrix(name)
+    return obs => {
+      const i = numeric(row(obs)), j = numeric(column(obs))
+      return i === null || j === null || !Number.isInteger(i) || !Number.isInteger(j) || i < 1 || j < 1 ||
+        i > matrix.rows || j > matrix.columns ? null : finite(matrix.get(i - 1, j - 1))
+    }
+  }
   function primary(): Evaluate {
     if (cursor.accept('(')) { const value = parse(1); cursor.expect(')'); return value }
     if (cursor.accept('-')) {
@@ -98,12 +125,32 @@ export function expression(data: Data, tokens: Token[], options: ExpressionOptio
       return () => value
     }
     if (token.kind !== 'word') throw new Error('无效的表达式。')
+    if ((token.text === '_b' || token.text === '_se') && cursor.accept('[')) {
+      const term: string[] = []
+      while (!cursor.accept(']')) {
+        const part = cursor.take()
+        if (part.kind === 'string' || !/^[A-Za-z_0-9.#]+$/.test(part.text)) throw new Error('无效的模型系数名称。')
+        term.push(part.text)
+      }
+      if (!term.length || !options.stored) throw new Error('需要可访问的模型系数名称。')
+      const stored = options.stored, kind = token.text
+      return obs => stored(kind, term.join(''), obs)
+    }
     if (cursor.accept('(')) {
-      if (token.text === 'r' || token.text === 'e') {
+      if (token.text === 'el') {
+        let name = cursor.name()
+        if (['r', 'e'].includes(name) && cursor.accept('(')) {
+          name = reference(name, cursor.name())
+          cursor.expect(')')
+        }
+        cursor.expect(',')
+        return matrixElement(name, ')')
+      }
+      if (['r', 'e', 'c', 'scalar'].includes(token.text)) {
         const key = cursor.name()
         cursor.expect(')')
         if (!options.stored) throw new Error('此命令不支持引用存储结果。')
-        const stored = options.stored, namespace = token.text
+        const stored = options.stored, namespace = token.text as 'r' | 'e' | 'c' | 'scalar'
         return obs => stored(namespace, key, obs)
       }
       const args: Evaluate[] = []
@@ -120,7 +167,7 @@ export function expression(data: Data, tokens: Token[], options: ExpressionOptio
           return finite(total)
         }
       }
-      return fn(token.text, args)
+      return fn(token.text, args, options.random)
     }
     if (token.text === '_n') return obs => obs.position + 1
     if (token.text === '_N') return obs => obs.size
@@ -131,7 +178,24 @@ export function expression(data: Data, tokens: Token[], options: ExpressionOptio
       variable(data, time[3])
       return obs => temporal(time[3], obs.index, time[1], order)
     }
+    if (options.matrix && cursor.accept('[')) return matrixElement(token.text, ']')
+    if (!data.variables.some(v => v.name === token.text) && options.stored &&
+        !data.variables.some(v => v.name.startsWith(token.text))) {
+      const stored = options.stored, name = token.text
+      return obs => stored('scalar', name, obs)
+    }
     const index = variable(data, token.text)
+    if (cursor.accept('[')) {
+      const subscript = parse(1)
+      cursor.expect(']')
+      return obs => {
+        const position = numeric(subscript(obs))
+        if (position === null || !Number.isInteger(position) || position < 1 || position > obs.size) {
+          return isString(data.variables[index]) ? '' : null
+        }
+        return data.rows[obs.index - obs.position + position - 1][index]
+      }
+    }
     return obs => data.rows[obs.index][index]
   }
   function parse(level: number): Evaluate {

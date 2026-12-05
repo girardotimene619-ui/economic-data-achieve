@@ -1,13 +1,13 @@
 import { isString, numeric, timeReader, variable, type Data, type Value } from './dataset'
 import { Cursor, type Token } from './syntax'
 
-interface Term { source: string; name: string; explicit: boolean; kind: 'continuous' | 'factor'; read: (index: number) => Value }
+interface Term { base?: number; source: string; name: string; explicit: boolean; kind: 'continuous' | 'factor'; read: (index: number) => Value }
 
 function factorTerm(data: Data, cursor: Cursor, temporal: ReturnType<typeof timeReader>): Term {
   const token = cursor.take()
   if (token.kind !== 'word') throw new Error('模型变量语法无效：' + token.text)
   const raw = token.text
-  const dotted = /^([ic])\.([a-zA-Z_]\w*)$/.exec(raw)
+  const dotted = /^(i|c|ib\d+)\.([a-zA-Z_]\w*)$/.exec(raw)
   const time = /^([LFD])(\d*)\.([a-zA-Z_]\w*)$/.exec(raw)
   const index = variable(data, dotted?.[2] ?? time?.[3] ?? raw)
   const name = data.variables[index].name
@@ -17,7 +17,8 @@ function factorTerm(data: Data, cursor: Cursor, temporal: ReturnType<typeof time
     if (!Number.isSafeInteger(order) || order < 1 || order > 100) throw new Error('时间运算符阶数超出支持范围。')
     return { source: name, name: time[1] + (order === 1 ? '' : order) + '.' + name, kind: 'continuous', explicit: true, read: row => temporal(name, row, time[1], order) }
   }
-  return { source: name, name, explicit: dotted !== null, kind: dotted?.[1] === 'i' ? 'factor' : 'continuous', read: row => data.rows[row][index] }
+  const base = dotted?.[1].startsWith('ib') ? Number(dotted[1].slice(2)) : undefined
+  return { source: name, name, base, explicit: dotted !== null, kind: dotted?.[1].startsWith('i') ? 'factor' : 'continuous', read: row => data.rows[row][index] }
 }
 
 export function designTerms(data: Data, tokens: Token[]) {
@@ -52,6 +53,11 @@ export function designTerms(data: Data, tokens: Token[]) {
       }
     } else include(parts)
   }
+  const bases = new Map<string, number | undefined>()
+  for (const term of interactions.flat().filter(term => term.kind === 'factor')) {
+    if (bases.has(term.name) && bases.get(term.name) !== term.base) throw new Error('同一因子暂不支持混用不同基准：' + term.name)
+    bases.set(term.name, term.base)
+  }
   for (const parts of interactions) {
     if (parts.length > 1 && parts.some(part => part.kind === 'factor') &&
       !parts.every(part => identities.has(part.kind + ':' + part.name))) {
@@ -81,7 +87,9 @@ export function modelColumns(terms: Term[][], sample: number[], intercept = true
       if (!intercept) throw new Error('分类变量与 noconstant 同用的基准规则暂未支持。')
       const values = [...new Set(sample.map(row => numeric(term.read(row))!))].sort((a, b) => a - b)
       if (values.some(value => !Number.isSafeInteger(value) || value < 0)) throw new Error('因子变量需要非负整数编码。')
-      columns = values.slice(1).map(value => ({ name: value + '.' + term.name, at: row => Number(term.read(row) === value), factor: true }))
+      const base = term.base ?? values[0]
+      if (!values.includes(base)) throw new Error('估计样本中没有指定的因子基准级：' + base + '.' + term.name)
+      columns = values.filter(value => value !== base).map(value => ({ name: value + '.' + term.name, at: row => Number(term.read(row) === value), factor: true }))
     }
     expanded.set(key, columns)
     return columns

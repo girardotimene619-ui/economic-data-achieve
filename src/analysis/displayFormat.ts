@@ -14,7 +14,9 @@ export function readFormat(tokens: Token[]) {
 
 export function formatValue(value: Value, format?: string): Value {
   if (!format || typeof value !== 'number' || !Number.isFinite(value)) return value
-  const [, , width, decimals, kind] = /^%(-?)(\d+)\.(\d+)([fe])$/.exec(format)!
+  const match = /^%(-?)(\d+)\.(\d+)([fe])$/.exec(format)
+  if (!match || +match[3] > 20) return value
+  const [, , width, decimals, kind] = match
   if (kind === 'f') {
     const fixed = value.toFixed(+decimals)
     if (fixed.length <= +width && !fixed.includes('e')) return fixed

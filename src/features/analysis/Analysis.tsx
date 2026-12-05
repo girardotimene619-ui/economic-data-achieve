@@ -74,6 +74,10 @@ function AnalysisSession({ file, active }: { file: LocalFile; active: boolean })
   const pendingSource = useRef<{ sheet: string; header: string; range: string } | undefined>(undefined)
   const [summary, setSummary] = useState<Summary>()
   const [entries, setEntries] = useState<Entry[]>([])
+  const [availableFiles, setAvailableFiles] = useState<string[]>([])
+  const [downloadFile, setDownloadFile] = useState('')
+  const [fileNotice, setFileNotice] = useState('')
+  const filePicker = useRef<HTMLInputElement>(null)
   const [input, setInput] = useState('')
   const [copied, setCopied] = useState(-1)
   const originalFile = useRef(file)
@@ -125,11 +129,23 @@ function AnalysisSession({ file, active }: { file: LocalFile; active: boolean })
         pendingSource.current = undefined
         setSummary(data.stats)
         setEntries([])
+        setAvailableFiles([])
+        setDownloadFile('')
+        setFileNotice('')
         setStatus('ready')
       } else if (data.kind === 'run') {
         setSummary(data.stats)
+        setAvailableFiles(data.files)
         setEntries(previous => [...previous, ...data.entries])
         setStatus(data.entries.some(entry => entry.error) ? 'error' : 'done')
+      } else if (data.kind === 'import-file') {
+        setAvailableFiles(data.files)
+        setFileNotice(data.name)
+        if (data.name.endsWith('.do')) {
+          setInput('do "' + data.name + '"')
+          editor.current?.focus()
+        } else setDownloadFile(data.name)
+        setStatus('ready')
       } else {
         download(data)
         setStatus('done')
@@ -217,8 +233,16 @@ function AnalysisSession({ file, active }: { file: LocalFile; active: boolean })
         <div className="analysis-heading"><PanelTitle icon={<Terminal size={18} />}>命令输入</PanelTitle><div className="analysis-tools">
           <Button onClick={() => { setInput(''); editor.current?.focus() }} disabled={!input}><Trash2 size={14} />清空</Button>
           <Button onClick={() => void clipboard(true)} disabled={!summary}><Clipboard size={14} />粘贴</Button>
+          <Button disabled={!summary || busy} onClick={() => filePicker.current?.click()}>导入 DTA / do</Button>
+          <input hidden ref={filePicker} type="file" accept=".dta,.do" aria-label="导入分析文件" onChange={event => {
+            const file = event.currentTarget.files?.[0]
+            event.currentTarget.value = ''
+            if (file) send({ kind: 'import-file', file }, 'loading')
+          }} />
+          {status === 'running' && <Button onClick={() => worker.current?.postMessage({ kind: 'cancel' } satisfies Request)}>取消运行</Button>}
           <Button variant="default" onClick={run} disabled={!canRun}><Play size={15} />运行 (F5)</Button>
         </div></div>
+        {fileNotice && <p className="muted">已导入 {fileNotice}</p>}
         <div className="analysis-editor">
           <pre ref={gutter} aria-hidden="true">{Array.from({ length: Math.max(3, input.split('\n').length) }, (_, i) => i + 1).join('\n')}</pre>
           <div>
@@ -271,6 +295,13 @@ function AnalysisSession({ file, active }: { file: LocalFile; active: boolean })
           <Button variant="active" disabled={!summary || busy} title="配合复现包中的分析数据使用" onClick={() => send({ kind: 'export', format: 'do' }, 'exporting')}><Code size={17} />生成 do 文件</Button>
           <DownloadButton disabled={!summary || busy} onExport={format => send({ kind: 'export', format }, 'exporting')} />
         </div>
+        {availableFiles.length > 0 && <div className="analysis-export-buttons">
+          <select aria-label="会话数据文件" value={downloadFile} onChange={event => setDownloadFile(event.target.value)}>
+            <option value="">选择 DTA</option>
+            {availableFiles.map(name => <option key={name}>{name}</option>)}
+          </select>
+          <Button disabled={busy || !downloadFile} onClick={() => send({ kind: 'download-data', name: downloadFile }, 'exporting')}>下载 DTA</Button>
+        </div>}
       </section>
       <section className="panel analysis-status">
         <PanelTitle icon={<Info size={18} />}>运行状态</PanelTitle>
@@ -292,5 +323,5 @@ export default function Analysis({ file, active }: { file?: LocalFile; active: b
       <h2>选择分析数据</h2><p>从左侧选择 XLSX、XLS 或 CSV 文件。</p>
     </div>
   </section>
-  return <AnalysisSession file={file} key={activeRootId + ':' + file.path + ':' + file.modified + ':' + file.size} active={active} />
+  return <AnalysisSession file={file} key={activeRootId + ':' + file.path} active={active} />
 }

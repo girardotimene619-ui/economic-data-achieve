@@ -39,7 +39,7 @@ export function doFile(source: Source, data: Data, replay: string[]) {
     '* Worksheet: ' + safeComment(source.sheet),
     '* Header row: ' + source.header,
     '* Data rows: ' + source.first + '/' + source.last,
-    '* Put analysis-input.csv from the reproducibility ZIP into data_root.',
+    '* Unpack the reproducibility ZIP and set data_root to that directory.',
     'local data_root "."',
     'import delimited using "`data_root\'/analysis-input.csv", clear varnames(1) stringcols(_all) encoding(utf8) case(preserve)',
     'tempvar ' + tempName,
@@ -62,18 +62,29 @@ export function doFile(source: Source, data: Data, replay: string[]) {
   let pending = false
   for (const line of replay) {
     if (/^preserve(?:\s|$)/.test(line)) pending = true
-    if (/^restore(?:\s|$)/.test(line)) pending = false
+    if (/^restore(?:\b|,)/.test(line) && !/^restore\s*,\s*preserve\s*$/.test(line)) pending = false
   }
   // A native do-file otherwise restores the preserved input automatically
   // on exit. Keep the final working dataset if the interactive scope was open.
-  return [...lines, '', ...replay, ...(pending ? ['restore, not'] : []), ''].join('\n')
+  const pathSetup = replay.some(line => /^(?:save|use|merge|append)\b/m.test(line))
+    ? ['* Relative session file commands use data_root.', "cd \"`data_root'\""] : []
+  const limits = [
+    ...(replay.some(line => /\bruniform\s*\(/.test(line)) ? ['* Browser runiform() uses a different RNG from Stata. Seeded draws will differ.'] : []),
+    ...(replay.some(line => /^gsort\b/m.test(line)) ? ['* Native gsort can order ties differently from the browser.'] : []),
+    ...(pathSetup.length ? ['* Use a fresh copy of the bundle. Browser DTA does not persist dataset characteristics.'] : []),
+  ]
+  return [...lines, '', ...limits, ...pathSetup, ...replay, ...(pending ? ['restore, not'] : []), ''].join('\n')
 }
 
-export function replayZip(script: string, data: Data, output: string) {
+export function replayZip(script: string, data: Data, output: string,
+  inputs: ReadonlyMap<string, Uint8Array<ArrayBuffer>> = new Map(),
+  outputs: ReadonlyMap<string, Uint8Array<ArrayBuffer>> = new Map()) {
   const contents = { 'analysis.do': script, 'analysis-input.csv': sourceCsv(data), 'results.txt': output + '\n' }
   const encoder = new TextEncoder()
   const archive = CFB.utils.cfb_new()
   for (const [name, content] of Object.entries(contents)) CFB.utils.cfb_add(archive, name, encoder.encode(content))
+  for (const [name, content] of inputs) CFB.utils.cfb_add(archive, name, content)
+  for (const [name, content] of outputs) CFB.utils.cfb_add(archive, 'outputs/' + name, content)
   const bytes = CFB.write(archive, { type: 'array', fileType: 'zip', compression: true }) as Uint8Array<ArrayBuffer>
   return new Blob([bytes], { type: 'application/zip' })
 }

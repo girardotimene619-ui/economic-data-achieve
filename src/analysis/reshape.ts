@@ -11,14 +11,16 @@ export function reshape(data: Data, command: Command): Result[] {
   const long = direction === 'long'
   const stubs: string[] = []
   while (cursor.peek()) stubs.push(cursor.name())
-  if (!stubs.length || new Set(stubs).size !== stubs.length) throw new Error('请指定互不重复的变量前缀。')
+  if (new Set(stubs).size !== stubs.length) throw new Error('请指定互不重复的变量前缀。')
+  const previous = !stubs.length && !command.options.size && data.reshape?.direction !== direction ? data.reshape : undefined
+  if (previous) stubs.push(...previous.stubs)
   const i = command.options.get('i'), j = command.options.get('j')
-  if (!i || !j) throw new Error('reshape 需要显式指定 i() 与 j()。')
-  const identifiers = varlist(data, i)
-  const order = new Cursor(j)
-  const name = order.name()
+  if (!previous && (!stubs.length || !i || !j)) throw new Error('首次 reshape 需指定变量前缀、i() 与 j()；逆转可省略。')
+  const identifiers = previous ? previous.i.map(key => variable(data, key)) : varlist(data, i!)
+  const order = new Cursor(j ?? [])
+  const name = previous?.j ?? order.name()
   order.done()
-  const string = command.options.has('string')
+  const string = previous?.string ?? command.options.has('string')
   const nonmissing = (value: Value) => value !== null && value !== ''
   const keyOf = (row: Value[]) => {
     const values = identifiers.map(col => row[col])
@@ -27,7 +29,8 @@ export function reshape(data: Data, command: Command): Result[] {
   }
   const before = data.rows.length
   const output = (variables: Variable[], rows: Value[][], sorted: number[]) => {
-    Object.assign(data, sortedData({ ...data, variables, rows }, sorted))
+    const settings = { direction, stubs, i: identifiers.map(index => data.variables[index].name), j: name, string }
+    Object.assign(data, sortedData({ ...data, variables, rows, reshape: settings }, sorted))
     return [{ title: 'Reshape ' + direction, lines: [before + ' → ' + rows.length + ' observations', 'j = ' + name] }]
   }
   if (!long) {

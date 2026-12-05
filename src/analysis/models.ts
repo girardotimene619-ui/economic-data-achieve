@@ -32,6 +32,7 @@ export interface Model {
   level: number
   robust: boolean
   clusters?: number
+  vce?: 'hc2' | 'hc3'
   sample: number[]
   fitted: (row: number) => number | null
   observed: (row: number) => number | null
@@ -69,6 +70,10 @@ function vce(data: Data, command: Command) {
     return { robust: true, cluster }
   }
   cursor.done()
+  if ((name === 'hc2' || name === 'hc3') && command.name === 'regress') {
+    if (command.weight) throw new Error('当前 HC2/HC3 仅支持无权 OLS。')
+    return { robust: true, cluster: -1, leverage: name as 'hc2' | 'hc3' }
+  }
   if (name === 'robust') return { robust: true, cluster: -1 }
   if ((name === 'ols' && command.name === 'regress') || (name === 'unadjusted' && command.name === 'ivregress')) return { robust: false, cluster: -1 }
   throw new Error('不支持的方差估计方法 vce(' + name + ')。')
@@ -210,7 +215,7 @@ export function fit(data: Data, command: Command, selected: number[]): Model {
     if (command.weight) throw new Error('当前 newey 仅支持无权回归。')
   }
   if ((binary || iv) && command.weight) throw new Error(command.name + ' 的加权估计暂未支持。')
-  const { robust: sandwichVce, cluster } = vce(data, command)
+  const { robust: sandwichVce, cluster, leverage } = vce(data, command)
   const robust = sandwichVce || newey
   const level = confidence(command)
   const args = new Cursor(command.arguments)
@@ -356,6 +361,14 @@ export function fit(data: Data, command: Command, selected: number[]): Model {
         clusters / (clusters - 1) * (n - 1) / (n - k)
       covariance = sandwich(bread, [...groups.values()], correction)
       if (!iv) df = clusters - 1
+    } else if (leverage) {
+      const scores = design.map((row, i) => {
+        const hat = row.reduce((total, x, j) => total + x * row.reduce((subtotal, z, m) => subtotal + z * bread.get(j, m), 0), 0)
+        if (hat < -1e-10 || 1 - hat < 1e-12) throw new Error('有观测的杠杆值等于 1，无法计算 ' + leverage.toUpperCase() + '。')
+        const error = errors[i] / (leverage === 'hc2' ? Math.sqrt(1 - Math.max(hat, 0)) : 1 - Math.max(hat, 0))
+        return row.map(x => x * error)
+      })
+      covariance = sandwich(bread, scores, 1)
     } else if (robust) {
       const scores = scoreDesign.map((row, i) => row.map(value => value * errors[i] * (weights.kind === 'fweight' ? Math.sqrt(w[i]) : w[i])))
       covariance = sandwich(bread, scores, iv && !small ? 1 : n / (n - k))
@@ -378,7 +391,7 @@ export function fit(data: Data, command: Command, selected: number[]): Model {
   return {
     method: command.name, outcome: dependent.name, names: columns.map(column => column.name), coefficients,
     omitted, termOrder: allColumns.map(column => column.name), ll, ll0, designAt, dependencies,
-    covariance: covariance.to2DArray(), n, df, modelDf, r2, adjR2, rmse, statistic, p, level, robust, clusters,
+    covariance: covariance.to2DArray(), n, df, modelDf, r2, adjR2, rmse, statistic, p, level, robust, clusters, vce: leverage,
     standardErrors: inferred.map(item => item.se), intervals: inferred.map(item => [item.lower, item.upper]), pValues: inferred.map(item => item.p),
     sample, observed, fitted: row => {
       const values = designAt(row)

@@ -1,9 +1,11 @@
 import { dataCommand, dataCommands } from './dataCommands'
+import { fileCommands, filename, SessionFiles } from './dataFiles'
 import { diagnostic } from './diagnostics'
 import { formatValue, readFormat } from './displayFormat'
-import { assertNew, dimensions, numeric, sortedData, storeValue, variable, type Data, type Storage } from './dataset'
+import { assertNew, dimensions, numeric, sortedData, storeValue, variable, varlist, type Data, type Storage, type Value } from './dataset'
 import { expression, type Obs, type StoredResult } from './expression'
 import { anova } from './groupTests'
+import { matrixExpression, type MatrixLookup } from './matrices'
 import { margins } from './margins'
 import { Matrix, independentColumns, inverse } from './linearAlgebra'
 import { confidence, fit, linearCombination, modelResult, type Model } from './models'
@@ -13,7 +15,8 @@ import { operate, operations, sampleFor } from './operations'
 import { chisqTail, displayP, fTail, renderNumber, textResult, type Result } from './results'
 import { estimationResults, modelLikelihood, sameEstimationData, type Stored } from './returned'
 import { statistics, stats } from './statistics'
-import { allowOptions, Cursor, lex, logicalLines, parse, type Command } from './syntax'
+import { program, values, type Statement } from './script'
+import { allowOptions, Cursor, lex, parse, type Command, isName } from './syntax'
 
 export interface Entry {
   command: string
@@ -24,9 +27,9 @@ export interface Entry {
 }
 const regressions = new Set(['regress', 'logit', 'probit', 'ivregress', 'areg', 'xtreg', 'newey'])
 const qualifiers = new Set(['list', 'count', 'misstable', 'summarize', 'tabstat', 'tabulate', 'correlate', 'pwcorr', 'ttest',
-  'generate', 'replace', 'egen', 'drop', 'keep', 'regress', 'ivregress', 'logit', 'probit', 'predict', 'areg', 'xtreg', 'assert', 'collapse', 'duplicates', 'newey', 'xtsum', 'ranksum', 'anova'])
+  'generate', 'replace', 'egen', 'drop', 'keep', 'regress', 'ivregress', 'logit', 'probit', 'predict', 'areg', 'xtreg', 'assert', 'collapse', 'duplicates', 'newey', 'xtsum', 'ranksum', 'anova', 'recode'])
 const grouped = new Set(['list', 'count', 'summarize', 'tabstat', 'tabulate', 'correlate', 'pwcorr', 'ttest', 'egen', 'generate', 'replace', 'assert', 'xtsum'])
-const changesObservations = new Set(['sort', 'gsort', 'reshape', 'collapse', 'duplicates', 'tsset', 'xtset'])
+const changesObservations = new Set(['sort', 'gsort', 'reshape', 'collapse', 'duplicates', 'tsset', 'xtset', 'isid'])
 const entryError = (error: unknown) => error instanceof Error ? error.message : String(error)
 
 export class AnalysisEngine {
@@ -37,8 +40,21 @@ export class AnalysisEngine {
   private preserved?: Data
   private observationOrder = 0
   private models = new Map<string, Model>()
-  private macros = new Map<string, string>()
-  constructor(readonly initial: Data) { this.data = initial }
+  private seed = 0x9e3779b9
+  private matrices = new Map<string, Matrix>()
+  private returnedMatrices = new Map<string, Matrix>()
+  private scalars = new Map<string, Value>()
+  private random = () => {
+    this.seed = (Math.imul(this.seed, 1664525) + 1013904223) >>> 0
+    return this.seed / 4294967296
+  }
+  private locals = new Map<string, string>()
+  private globals = new Map<string, string>()
+  private temporary = new Map<string, string>()
+  private scriptFiles = new Map<string, string>()
+  private rc = 0
+  readonly files: SessionFiles
+  constructor(readonly initial: Data) { this.data = initial; this.files = new SessionFiles(initial) }
 
   summary() { return dimensions(this.data) }
   output() {
@@ -46,70 +62,203 @@ export class AnalysisEngine {
   }
   replay() { return this.history.flatMap(entry => entry.replay ? [entry.replay] : []) }
 
-  run(input: string): Entry[] {
-    const batch: Entry[] = []
-    let lines: string[]
-    try { lines = logicalLines(input) }
-    catch (error) {
-      const entry = { command: input, elapsed: 0, error: entryError(error) }
-      this.history.push(entry)
-      return [entry]
+  importScript(name: string, input: string) {
+    const key = filename(name, 'do')
+    if (input.length > 1_000_000) throw new Error('do 文件上限为 100 万个字符。')
+    if (this.scriptFiles.has(key)) throw new Error('会话中已有脚本 ' + key + '。')
+    this.scriptFiles.set(key, input)
+    return key
+  }
+
+  run(input: string, script = false): Entry[] {
+    const run = this.runSteps(input, script)
+    let result = run.next()
+    while (!result.done) result = run.next()
+    return result.value
+  }
+
+  *runSteps(input: string, script = false, cancelled = () => false): Generator<void, Entry[]> {
+    const start = this.history.length
+    let steps = 0
+    const report = (command: string, error: unknown, captured = false) => {
+      const reason = entryError(error)
+      this.rc = reason.startsWith('断言失败') ? 9 : reason.startsWith('找不到变量') ? 111 : reason.includes('不支持命令') ? 199 : 198
+      this.history.push({ command, elapsed: 0, ...(captured ? { results: [{ title: 'Capture', lines: ['r(' + this.rc + ')'] }] } : { error: reason }) })
     }
-    for (const line of lines) {
-      const started = performance.now()
-      try {
-        const macro = /^(local|global)\s+([a-zA-Z_]\w{0,30})\s+(?:"([^"$`\r\n]+)"|([a-zA-Z0-9_.+-]+))$/.exec(line)
-        let results: Result[]
-        let replay = line
-        if (macro) {
-          this.macros.set(macro[1] + ':' + macro[2], macro[3] ?? macro[4])
-          results = [{ title: macro[1], lines: [macro[2]] }]
-        } else {
-          // Macro expansion precedes tokenization in Stata. Only literal assignments
-          // and two native reference forms are accepted here.
-          const expand = (kind: string, name: string) => {
-            const value = this.macros.get(kind + ':' + name)
-            if (value === undefined) throw new Error('宏未定义：' + name)
-            return value
+    const execute = function* (this: AnalysisEngine, statements: Statement[], stop: boolean, inheritedQuiet = false, scriptDepth = 0, nested = false): Generator<void, boolean> {
+      for (const statement of statements) {
+        if (cancelled() || ++steps > 10000) throw new Error(cancelled() ? '已取消脚本。' : '脚本超过 10,000 步，已停止。')
+        yield
+        if (cancelled()) throw new Error('已取消脚本。')
+        const { line, body, otherwise } = statement
+        let command = line, quiet = inheritedQuiet, captured = false
+        const started = performance.now(), seed = this.seed
+        try {
+          let prefix: RegExpExecArray | null
+          while ((prefix = /^(capture|cap|quietly|qui|noisily|noi)\s+/.exec(command))) {
+            if (/^cap/.test(prefix[1])) captured = true
+            else quiet = /^qui/.test(prefix[1])
+            command = command.slice(prefix[0].length)
           }
-          const expanded = line.includes('`') || line.includes('$') ? line.replace(/`([a-zA-Z_]\w*)'|\$\{([a-zA-Z_]\w*)\}|\$([a-zA-Z_]\w*)/g,
-            (_match, local, global, simple) => local ? expand('local', local) : expand('global', global ?? simple)) : line
-          if (/[`$]/.test(expanded)) throw new Error('该宏或扩展宏语法暂未支持。')
-          const localExpression = /^local\s+([a-zA-Z_]\w{0,30})\s*=\s*(.+)$/.exec(expanded)
-          if (localExpression) {
-            const value = this.scalar(lex(localExpression[2]))
-            if (typeof value === 'string') throw new Error('当前 local = 仅支持数值表达式。')
-            this.macros.set('local:' + localExpression[1], value === null ? '.' : String(value))
-            results = [{ title: 'local', lines: [localExpression[1]] }]
-          } else {
-            const parsed = parse(expanded)
-            results = this.execute(parsed)
-            // Stata's default sort does not guarantee the order of ties.
-            // A stable sort followed by by reproduces the observed order.
-            if (parsed.name === 'sort' && !parsed.options.has('stable')) {
-              replay = 'sort ' + parsed.arguments.map(token => token.text).join(' ') + ', stable'
-            } else if (parsed.by?.sort) {
-              const { keys, order } = parsed.by
-              replay = 'sort ' + [...keys, ...order].join(' ') + ', stable\n' + expanded.replace(/^bys(?:ort)?\b/, 'by')
+          if (body) {
+            const head = /^(foreach|forvalues|forv|if|while)\s+(.+)$/.exec(command)!
+            let toRun = body
+            if (head[1] === 'if') {
+              const truth = numeric(this.scalar(lex(this.expand(head[2])))) !== 0
+              toRun = truth ? body : otherwise ?? []
+              if (!(yield* execute.call(this, toRun, true, quiet, scriptDepth, true))) {
+                if (!captured && stop) return false
+                continue
+              }
+            } else if (head[1] === 'while') {
+              while (numeric(this.scalar(lex(this.expand(head[2])))) !== 0) {
+                if (cancelled() || ++steps > 10000) throw new Error(cancelled() ? '已取消脚本。' : '脚本超过 10,000 步，已停止。')
+                yield
+                if (!(yield* execute.call(this, toRun, true, quiet, scriptDepth, true))) {
+                  if (!captured && stop) return false
+                  break
+                }
+              }
+            } else {
+              const spec = /^([A-Za-z_]\w{0,30})\s+(in|of)\s+(.+)$/.exec(head[2])
+              const range = /^([A-Za-z_]\w{0,30})\s*=\s*(.+)$/.exec(head[2])
+              const key = head[1] === 'foreach' ? spec?.[1] : range?.[1]
+              if (!key) throw new Error('循环头语法无效。')
+              const items = head[1] === 'foreach' ? this.foreach(spec![2], spec![3]) : values(this.expand(range![2]))
+              for (const item of items) {
+                if (cancelled() || ++steps > 10000) throw new Error(cancelled() ? '已取消脚本。' : '脚本超过 10,000 步，已停止。')
+                yield
+                this.locals.set(key, item)
+                if (!(yield* execute.call(this, toRun, true, quiet, scriptDepth, true))) {
+                  if (!captured && stop) return false
+                  break
+                }
+              }
             }
+            continue
           }
+          const expanded = this.expand(command)
+          const doCommand = /^do\s+(.+)$/.exec(expanded)
+          if (doCommand) {
+            if (scriptDepth >= 8) throw new Error('do 文件最多嵌套调用 8 层。')
+            const args = new Cursor(lex(doCommand[1]))
+            const token = args.take()
+            args.done()
+            const name = filename(token.text, 'do')
+            const content = this.scriptFiles.get(name)
+            if (content === undefined) throw new Error('请先导入 do 文件 ' + name + '。')
+            const saved = this.locals
+            this.locals = new Map()
+            try {
+              if (!(yield* execute.call(this, program(content), true, quiet, scriptDepth + 1, true)) && !captured && stop) return false
+            } finally { this.locals = saved }
+            continue
+          }
+          const { results, replay: recorded } = this.executeLine(expanded)
+          let replay = recorded
+          if (replay === expanded && !nested && !script && !this.temporary.size && command !== expanded) replay = command
+          if (replay && (scriptDepth || script) && /^local\s+/.test(replay)) {
+            replay = /^local\s+\w+\s*=/.test(replay) ? replay.replace(/^local\s+\w+/, 'local __eda_script_local') : undefined
+          }
+          if (replay && /\b_rc\b/.test(replay)) replay = replay.replace(/"[^"]*"|\b_rc\b/g, token => token === '_rc' ? String(this.rc) : token)
+          this.history.push({ command: line, results: quiet ? undefined : results, elapsed: performance.now() - started,
+            replay: replay ? this.nativePaths(replay) : undefined })
+          this.rc = 0
+        } catch (error) {
+          if (cancelled() || steps > 10000) throw error
+          this.seed = seed
+          report(line, error, captured)
+          if (stop && !captured) return false
         }
-        const entry = { command: line, results, elapsed: performance.now() - started, replay }
-        this.history.push(entry)
-        batch.push(entry)
-      } catch (error) {
-        const entry = { command: line, error: entryError(error), elapsed: performance.now() - started }
-        this.history.push(entry)
-        batch.push(entry)
       }
+      return true
     }
-    return batch
+    const saved = this.locals
+    if (script) this.locals = new Map()
+    try {
+      if (input.length > 1_000_000) throw new Error('脚本文本超出 100 万字符。')
+      yield* execute.call(this, program(input), script)
+    } catch (error) {
+      report('script', error)
+    } finally {
+      if (script) this.locals = saved
+    }
+    return this.history.slice(start)
+  }
+
+  private expand(line: string) {
+    let expanded = line
+    for (let depth = 0; depth < 20; depth++) {
+      if (!/[`$]/.test(expanded)) return expanded
+      const step = expanded.replace(/`([A-Za-z_]\w*)'|\$\{([A-Za-z_]\w*)\}|\$([A-Za-z_]\w*)/g,
+        (_match, local, global, simple) => (local ? this.locals : this.globals).get(local ?? global ?? simple) ?? '')
+      if (step === expanded) break
+      expanded = step
+    }
+    throw new Error('该宏结构不受支持或展开超过上限。')
+  }
+
+  private nativePaths(line: string) {
+    for (const [path, macro] of this.temporary) line = line.replaceAll(path, '`' + macro + "'")
+    return line
+  }
+
+  private foreach(mode: string, raw: string): Iterable<string> {
+    const list = this.expand(raw)
+    if (mode === 'in') return [...list.matchAll(/"([^"]*)"|([^\s"]+)/g)].map(token => token[1] ?? token[2])
+    const [kind, ...rest] = list.split(/\s+/)
+    if (kind === 'varlist') return varlist(this.data, lex(rest.join(' '))).map(index => this.data.variables[index].name)
+    if ((kind === 'local' || kind === 'global') && rest.length === 1 && isName(rest[0])) {
+      return this.foreach('in', (kind === 'local' ? this.locals : this.globals).get(rest[0]) ?? '')
+    }
+    throw new Error('foreach 支持 in、of varlist、of local 或 of global。')
+  }
+
+  private executeLine(line: string): { results: Result[]; replay?: string } {
+    const macro = /^(local|global)\s+([A-Za-z_]\w{0,30})(?:\s+(.*)|(?==)(.*))?$/.exec(line)
+    if (macro) {
+      const raw = (macro[3] ?? macro[4] ?? '').trim()
+      const expression = raw.startsWith('=')
+      let value: Value = expression ? this.scalar(lex(raw.slice(1))) : raw.startsWith('"') && raw.endsWith('"') ? raw.slice(1, -1) : raw
+      if (raw.startsWith(':')) {
+        const words = /^:\s*word\s+count\s+(.+)$/.exec(raw)
+        if (!words) throw new Error('当前扩展宏函数只支持 : word count。')
+        value = [...this.foreach('in', words[1])].length
+      }
+      const scope = macro[1] === 'local' ? this.locals : this.globals
+      scope.set(macro[2], value === null ? '.' : String(value))
+      return { results: [{ title: macro[1], lines: [macro[2]] }], replay: line }
+    }
+    const temporary = /^tempfile\s+(.+)$/.exec(line)
+    if (temporary) {
+      const names = temporary[1].split(/\s+/)
+      if (!names.every(isName)) throw new Error('tempfile 需要有效的局部宏名称。')
+      const replay = names.map(name => {
+        const path = '__eda_virtual_' + (this.temporary.size + 1) + '.dta'
+        const native = '__eda_internal_file_' + (this.temporary.size + 1)
+        this.temporary.set(path, native)
+        this.locals.set(name, path)
+        return native
+      }).join(' ')
+      return { results: [{ title: 'Tempfile', lines: names }], replay: 'tempfile ' + replay }
+    }
+    const parsed = parse(line)
+    const results = this.execute(parsed)
+    // Native sort may randomize ties. Record an explicit stable ordering.
+    let replay = line
+    if (parsed.name === 'sort' && !parsed.options.has('stable')) {
+      replay = 'sort ' + parsed.arguments.map(token => token.text).join(' ') + ', stable'
+    } else if (parsed.by?.sort) {
+      const { keys, order } = parsed.by
+      replay = 'sort ' + [...keys, ...order].join(' ') + ', stable\n' + line.replace(/^bys(?:ort)?\b/, 'by')
+    }
+    return { results, replay }
   }
 
   private stored(data: Data): StoredResult {
     const model = this.model
     const r = this.returned
-    const e = estimationResults(model)
+    let e: Stored | undefined
     let indices: Set<number> | undefined
     return (kind, key, obs) => {
       if (kind === 'e' && key === 'sample') {
@@ -117,20 +266,59 @@ export class AnalysisEngine {
         indices ??= new Set(model.sample)
         return Number(indices.has(obs.index))
       }
-      const values = kind === 'r' ? r : e
+      if (kind === '_b' || kind === '_se') {
+        if (!model) throw new Error('当前没有活动估计结果。')
+        const index = model.names.indexOf(key)
+        if (index >= 0) return (kind === '_b' ? model.coefficients : model.standardErrors)[index]
+        if (model.omitted?.includes(key)) return 0
+        throw new Error('当前模型没有系数 ' + key + '。')
+      }
+      if (kind === 'c') {
+        if (key === 'N') return data.rows.length
+        if (key === 'k') return data.variables.length
+        if (key === 'type') return 'float'
+        if (key === 'level') return 95
+        throw new Error('不支持系统值 c(' + key + ')。')
+      }
+      if (kind === 'scalar') {
+        if (key === '_rc') return this.rc
+        if (!this.scalars.has(key)) throw new Error('找不到变量或标量 ' + key + '。')
+        return this.scalars.get(key)!
+      }
+      const values = kind === 'r' ? r : e ??= estimationResults(model)
       if (!Object.hasOwn(values, key)) throw new Error('当前不支持或没有结果 ' + kind + '(' + key + ')。')
       return values[key]
     }
   }
 
+  private lookupMatrix: MatrixLookup = name => {
+    if (name === 'e(b)' || name === 'e(V)') {
+      const model = this.model
+      if (!model || model.omitted?.length || model.termOrder?.some(term => !model.names.includes(term))) {
+        throw new Error('当前仅支持无省略项模型的 ' + name + '。')
+      }
+      return new Matrix(name === 'e(b)' ? [model.coefficients] : model.covariance)
+    }
+    const matrix = this.matrices.get(name) ?? this.returnedMatrices.get(name)
+    if (!matrix) throw new Error('找不到矩阵 ' + name + '。')
+    return matrix
+  }
+
   private scalar(tokens: Command['arguments']) {
     if (tokens.some(token => token.kind === 'word' && token.text === '_n')) throw new Error('暂不支持 display 的 _n 控制符。')
     // Restrict scalar calls to non-observation expressions.
+    const stored = this.stored(this.data)
     return expression({ ...this.data, variables: [], rows: [] }, tokens,
-      { stored: (kind, key, obs) => {
+      { random: this.random, matrix: this.lookupMatrix, stored: (kind, key, obs) => {
         if (kind === 'e' && key === 'sample') throw new Error('标量表达式不支持 e(sample)。')
-        return this.stored(this.data)(kind, key, obs)
+        return stored(kind, key, obs)
       } })({ index: 0, position: 0, size: this.data.rows.length })
+  }
+
+  private setReturned(result?: Result) {
+    this.returned = result?.returned ?? {}
+    this.returnedMatrices = new Map(Object.entries(result?.matrices ?? {}).map(([key, table]) =>
+      ['r(' + key + ')', new Matrix(table.map(row => row.map(cell => cell ?? NaN)))]))
   }
 
   private execute(command: Command): Result[] {
@@ -140,17 +328,26 @@ export class AnalysisEngine {
     if (command.weight && name !== 'regress' && !regressions.has(name)) throw new Error(name + ' 当前不支持权重。')
     if (command.by && !grouped.has(name)) throw new Error(name + ' 当前不支持 by / bysort。')
     if (name === 'preserve' || name === 'restore') {
-      allowOptions(command)
+      allowOptions(command, name === 'restore' ? ['not', 'preserve'] : [])
+      if (command.options.size > 1) throw new Error('restore, not 与 preserve 互斥。')
       new Cursor(command.arguments).done()
       if (name === 'preserve') {
         if (this.preserved) throw new Error('已有 preserve 尚未 restore。')
         this.preserved = this.data
       } else {
         if (!this.preserved) throw new Error('没有可还原的 preserve 数据集。')
-        this.data = this.preserved
-        this.preserved = undefined
+        if (!command.options.has('not')) this.data = this.preserved
+        if (!command.options.has('preserve')) this.preserved = undefined
       }
       return [{ title: name }]
+    }
+    if (fileCommands.has(name)) {
+      const result = this.files.execute(this.data, command)
+      if (result.data !== this.data) {
+        result.data.observationOrder = ++this.observationOrder
+        this.data = result.data
+      }
+      return [{ title: name, lines: result.lines }]
     }
     if (name === 'return' || name === 'ereturn') {
       allowOptions(command)
@@ -161,6 +358,31 @@ export class AnalysisEngine {
       const prefix = name === 'return' ? 'r(' : 'e('
       return [{ title: name + ' list', headers: ['Result', 'Value'],
         rows: Object.entries(stored).map(([key, value]) => [prefix + key + ')', value]), numeric: stored }]
+    }
+    if (name === 'matrix') {
+      allowOptions(command)
+      const args = new Cursor(command.arguments)
+      const key = args.name()
+      if (key === 'list') {
+        let name = args.name()
+        if (args.accept('(')) { name += '(' + args.name() + ')'; args.expect(')') }
+        args.done()
+        const matrix = this.lookupMatrix(name)
+        return [{ title: 'Matrix ' + name, headers: Array.from({ length: matrix.columns }, (_, i) => 'c' + (i + 1)), rows: matrix.to2DArray().map(row => row.map(cell => Number.isFinite(cell) ? cell : null)) }]
+      }
+      args.expect('=')
+      const matrix = matrixExpression(command.arguments.slice(args.index), this.lookupMatrix)
+      this.matrices.set(key, matrix)
+      return [{ title: 'Matrix ' + key, lines: [matrix.rows + ' × ' + matrix.columns] }]
+    }
+    if (name === 'scalar') {
+      allowOptions(command)
+      const args = new Cursor(command.arguments)
+      const key = args.name()
+      args.expect('=')
+      const value = this.scalar(command.arguments.slice(args.index))
+      this.scalars.set(key, value)
+      return [{ title: 'Scalar', numeric: value }]
     }
     if (name === 'display') {
       allowOptions(command)
@@ -175,10 +397,16 @@ export class AnalysisEngine {
       const seed = args.integer()
       args.done()
       if (seed < 0 || seed > 2147483647) throw new Error('随机种子必须在 0 到 2147483647 范围内。')
-      // No random function is exposed until Stata RNG equivalence is established.
+      this.seed = seed
       return [{ title: 'Seed', lines: [String(seed)] }]
     }
-    let data = operations.has(name) || dataCommands.has(name) || command.by?.sort || name === 'predict' ? structuredClone(this.data) : this.data
+    const action = command.arguments[0]?.text
+    const readonly = name === 'isid' && !command.options.has('sort') ||
+      name === 'duplicates' && (action === 'report' || action === 'list') ||
+      name === 'label' && (action === 'dir' || action === 'list') ||
+      (name === 'xtset' || name === 'tsset') && !action && !command.options.size
+    const writes = !readonly && (operations.has(name) || dataCommands.has(name)) || command.by?.sort || name === 'predict'
+    let data = writes ? structuredClone(this.data) : this.data
     const by = command.by
     let populations: Obs[][] = [data.rows.map((_, index) => ({ index, position: index, size: data.rows.length }))]
     if (by) {
@@ -241,13 +469,13 @@ export class AnalysisEngine {
         args.done()
         return hausman(fe, re)
       })()
-      this.returned = output.returned ?? {}
+      this.setReturned(output)
       return [output]
     }
     if (['predict', 'test', 'lincom', 'estat', 'margins'].includes(name)) {
       const output = this.post(data, command, selected)
       if (name === 'predict') this.data = data
-      else if (output.returned || ['test', 'lincom', 'estat', 'margins'].includes(name)) this.returned = output.returned ?? {}
+      else this.setReturned(output)
       return [output]
     }
     if (!statistics.has(name) && !operations.has(name) && !dataCommands.has(name)) throw new Error('当前兼容范围不支持命令 ' + name + '。')
@@ -262,16 +490,16 @@ export class AnalysisEngine {
         }
         return information
       })
-      this.returned = output.at(-1)?.returned ?? {}
+      this.setReturned(output.at(-1))
     } else if (dataCommands.has(name)) {
       output = dataCommand(data, command, eligible.flat())
-      if (name === 'duplicates') this.returned = output.at(-1)?.returned ?? {}
+      if (name === 'duplicates') this.setReturned(output.at(-1))
     } else if (by && name === 'egen') {
       const options = new Map(command.options)
       if (options.has('by')) throw new Error('egen 不能同时指定 by() 和 by 前缀。')
       options.set('by', by.keys.map(text => ({ kind: 'word', text })))
-      output = operate(data, { ...command, by: undefined, options }, eligible.flat(), stored)
-    } else output = operate(data, command, eligible.flat(), stored)
+      output = operate(data, { ...command, by: undefined, options }, eligible.flat(), stored, this.random)
+    } else output = operate(data, command, eligible.flat(), stored, this.random)
     this.commitData(data, command)
     return output
   }
@@ -280,6 +508,7 @@ export class AnalysisEngine {
     if (data === this.data) return
     const name = command.name
     if (command.by?.sort || (changesObservations.has(name) &&
+      (name !== 'isid' || command.options.has('sort')) &&
       (name !== 'duplicates' || command.arguments[0]?.text === 'drop') &&
       (!['tsset', 'xtset'].includes(name) || command.arguments.length > 0))) {
       data.observationOrder = ++this.observationOrder
@@ -304,7 +533,24 @@ export class AnalysisEngine {
       }
       return [{ title: 'Estimates ' + action, lines: [name] }]
     }
-    if (action !== 'table') throw new Error('estimates 当前支持 store、restore 和 table。')
+    if (['dir', 'drop', 'clear'].includes(action)) {
+      allowOptions(command)
+      if (action === 'dir') {
+        args.done()
+        return [{ title: 'Estimates dir', headers: ['Name', 'Command', 'N'], rows: [...this.models].map(([key, model]) => [key, model.method, model.n]) }]
+      }
+      if (action === 'clear' || args.accept('_all') || args.accept('*')) {
+        args.done()
+        this.models.clear()
+      } else {
+        const names: string[] = []
+        while (args.peek()) names.push(args.name())
+        if (!names.length || names.some(key => !this.models.has(key))) throw new Error('estimates drop 需要已保存的模型名称。')
+        names.forEach(key => this.models.delete(key))
+      }
+      return [{ title: 'Estimates ' + action }]
+    }
+    if (action !== 'table') throw new Error('estimates 当前支持 store、restore、dir、drop、clear 和 table。')
     allowOptions(command, ['b', 'se', 'p', 't'], ['stats', 'b', 'se', 'p', 't', 'stfmt'])
     const formatted = new Map(['b', 'se', 'p', 't', 'stfmt'].flatMap(name => {
       const tokens = command.options.get(name)
@@ -340,8 +586,8 @@ export class AnalysisEngine {
       if (token.kind !== 'word') throw new Error('stats() 需要统计量名称。')
       const name = token.text
       const stored = models.map(estimationResults)
-      if (!['aic', 'bic', 'rank', 'N', 'r2', 'r2_a', 'rmse', 'll', 'll_0', 'r2_p', 'F', 'chi2', 'p', 'df_m', 'df_r', 'N_clust'].includes(name) &&
-          !stored.some(result => typeof result[name] === 'number')) throw new Error('不支持估计表统计量 ' + name + '。')
+      if (!['r2_w', 'r2_b', 'r2_o', 'N_g', 'sigma_u', 'sigma_e', 'rho', 'aic', 'bic', 'rank', 'N', 'r2', 'r2_a', 'rmse', 'll', 'll_0', 'r2_p', 'F', 'chi2', 'p', 'df_m', 'df_r', 'N_clust'].includes(name) &&
+          !stored.some(result => Object.hasOwn(result, name))) throw new Error('不支持估计表统计量 ' + name + '。')
       rows.push([name, ...models.map((model, i) => {
         const ll = modelLikelihood(model)
         const value = name === 'aic' || name === 'bic'
@@ -366,7 +612,7 @@ export class AnalysisEngine {
       return diagnostic(model, name, command, command.arguments.slice(args.index))
     }
     if (command.name === 'predict') {
-      allowOptions(command, ['xb', 'residuals', 'resid', 'pr', 'stdp'])
+      allowOptions(command, ['xb', 'residuals', 'resid', 'pr', 'stdp', 'stdf'])
       if (!sameEstimationData(this.data, model)) throw new Error('工作数据在模型估计后已更改，请重新估计后再预测。')
       const flags = [...command.options.keys()]
       if (flags.length > 1) throw new Error('只能指定一种预测结果。')
@@ -380,13 +626,17 @@ export class AnalysisEngine {
       assertNew(data, name)
       const residual = flag === 'residuals' || flag === 'resid'
       if (residual && model.method !== 'regress') throw new Error('当前只支持线性回归残差。')
-      if (flag === 'stdp' && !model.designAt) throw new Error('该模型暂不支持 predict, stdp。')
+      if (flag === 'stdf' && (model.method !== 'regress' || model.robust || !model.unitWeights || model.rmse === undefined)) {
+        throw new Error('当前 predict, stdf 仅支持常规无权 OLS。')
+      }
+      if ((flag === 'stdp' || flag === 'stdf') && !model.designAt) throw new Error('该模型暂不支持 predict, stdp。')
       const sample = new Set(selected)
       data.rows.forEach((row, index) => {
         let value = sample.has(index) ? model.fitted(index) : null
-        if (sample.has(index) && (flag === 'stdp' || binary && flag === 'xb')) {
+        if (sample.has(index) && (flag === 'stdp' || flag === 'stdf' || binary && flag === 'xb')) {
           const design = model.designAt!(index)
-          value = design ? linearCombination(model, design, model.level)[flag === 'stdp' ? 'se' : 'coefficient'] : null
+          value = design ? linearCombination(model, design, model.level)[flag === 'stdp' || flag === 'stdf' ? 'se' : 'coefficient'] : null
+          if (flag === 'stdf' && value !== null) value = Math.hypot(value, model.rmse!)
         }
         if (value !== null && residual) {
           const observed = model.observed(index)
