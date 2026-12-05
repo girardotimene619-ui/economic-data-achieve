@@ -1,14 +1,15 @@
 {
   "name": "economic-data-achieve",
   "version": "1.0.0",
-  "description": "面向桌面 Chrome / Edge 的本地优先静态网站，用于浏览经济数据文件、编辑资料元数据、预览图表以及清洗 Excel / CSV。",
+  "description": "面向桌面 Chrome / Edge 的本地优先经济数据资料库，支持资料管理、图表、数据清洗及 Stata 兼容分析。",
   "scripts": {
     "test": "vitest run tests/unit",
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "start": "vite preview --host localhost"
   },
   "repository": {
     "type": "git",
@@ -21,10 +22,14 @@
   "homepage": "https://github.com/girardotimene619-ui/economic-data-achieve#readme",
   "dependencies": {
     "@radix-ui/react-slot": "^1.5.0",
+    "@stdlib/math-base-special-betainc": "^0.2.3",
+    "@stdlib/math-base-special-gammainc": "^0.3.1",
     "@tailwindcss/vite": "^4.3.5",
     "class-variance-authority": "^0.7.1",
     "echarts": "^6.1.0",
+    "jstat": "^1.9.6",
     "lucide-react": "^1.86.0",
+    "ml-matrix": "^6.15.1",
     "papaparse": "^5.7.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

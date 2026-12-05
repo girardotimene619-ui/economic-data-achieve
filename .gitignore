@@ -3,3 +3,6 @@ dist/
 .economic-archive/
 playwright-report/
 test-results/
+tests/stata/actual-app.json
+tests/stata/actual-stata*.csv
+tests/stata/*.log

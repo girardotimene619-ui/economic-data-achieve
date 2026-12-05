@@ -1,0 +1,72 @@
+import { CFB } from 'xlsx'
+import { isString, type Data } from './dataset'
+
+export interface Source {
+  path: string
+  sheet: string
+  header: number
+  first: number
+  last: number
+}
+
+const safeComment = (value: string) => value.replace(/[\u0000-\u001f\u007f$`]/g, '_').replaceAll('///', '/ / /')
+const encodeString = (value: string) => 'v' + Array.from(value, char => {
+  const point = char.codePointAt(0)!
+  return point > 0xffff ? '\\U' + point.toString(16).padStart(8, '0') : '\\u' + point.toString(16).padStart(4, '0')
+}).join('')
+
+export function sourceCsv(data: Data) {
+  return [data.variables.map(item => item.name).join(','), ...data.rows.map(row => row.map(value =>
+    typeof value === 'string' ? encodeString(value) : value === null ? '.' : String(value)).join(','))].join('\r\n') + '\r\n'
+}
+
+export function doFile(source: Source, data: Data, replay: string[]) {
+  if (!data.rows.length) throw new Error('空工作表的 Stata 导入暂未验证。可导出文本结果。')
+  if (data.variables.some(v => /["$`\u0000-\u001f\u007f]/.test(v.label))) {
+    throw new Error('原始列标题含 Stata 引号、宏字符或控制符。请先清理表头，或导出文本结果。')
+  }
+  const tempName = data.variables.reduce((name, item) => item.name === name ? name + '_' : name, 'eda_numeric')
+  const names = data.variables.map(({ name }) => name)
+  const lines = [
+    'version 16.0',
+    'clear all',
+    'set more off',
+    'set type float',
+    'set level 95',
+    'set varabbrev on',
+    '',
+    '* Source file: ' + safeComment(source.path),
+    '* Worksheet: ' + safeComment(source.sheet),
+    '* Header row: ' + source.header,
+    '* Data rows: ' + source.first + '/' + source.last,
+    '* Put analysis-input.csv from the reproducibility ZIP into data_root.',
+    'local data_root "."',
+    'import delimited using "`data_root\'/analysis-input.csv", clear varnames(1) stringcols(_all) encoding(utf8) case(preserve)',
+    'tempvar ' + tempName,
+  ]
+  const temporary = '`' + tempName + "'"
+  const quote = (label: string) => '"' + label + '"'
+  for (const item of data.variables) {
+    const { name, type, label } = item
+    if (isString(item)) {
+      lines.push('replace ' + name + ' = ustrunescape(substr(' + name + ', 2, .))', 'recast ' + type + ' ' + name)
+    } else {
+      lines.push('generate double ' + temporary + ' = real(' + name + ')', 'drop ' + name, 'rename ' + temporary + ' ' + name)
+    }
+    if (label) lines.push('label variable ' + name + ' ' + quote(label))
+  }
+  names.forEach((_, i) => {
+    const name = names[names.length - i - 1]
+    lines.push('order ' + name + ', first')
+  })
+  return [...lines, '', ...replay, ''].join('\n')
+}
+
+export function replayZip(script: string, data: Data, output: string) {
+  const contents = { 'analysis.do': script, 'analysis-input.csv': sourceCsv(data), 'results.txt': output + '\n' }
+  const encoder = new TextEncoder()
+  const archive = CFB.utils.cfb_new()
+  for (const [name, content] of Object.entries(contents)) CFB.utils.cfb_add(archive, name, encoder.encode(content))
+  const bytes = CFB.write(archive, { type: 'array', fileType: 'zip', compression: true }) as Uint8Array<ArrayBuffer>
+  return new Blob([bytes], { type: 'application/zip' })
+}

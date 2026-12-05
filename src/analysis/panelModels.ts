@@ -1,0 +1,146 @@
+import { isString, numeric, variable, type Data, type Value } from './dataset'
+import { complete, designTerms, modelColumns, response } from './design'
+import { Matrix, decompose, gramInverse } from './linearAlgebra'
+import { confidence, inference, type Model } from './models'
+import { chisqTail, fTail, moments } from './results'
+import { allowOptions, Cursor, type Command } from './syntax'
+
+function leastSquares(x: Matrix, y: number[], context: string) {
+  const svd = decompose(x, context)
+  const coefficients = svd.solve(Matrix.columnVector(y))
+  const residuals = x.mmul(coefficients).to1DArray().map((value, i) => y[i] - value)
+  return { coefficients: coefficients.to1DArray(), residuals, sse: residuals.reduce((sum, value) => sum + value ** 2, 0),
+    bread: gramInverse(x, svd) }
+}
+
+function squaredCorrelation(a: number[], b: number[]) {
+  const x = moments(a), y = moments(b)
+  if (!x.variance || !y.variance) return undefined
+  const cross = a.reduce((sum, value, i) => sum + (value - x.mean!) * (b[i] - y.mean!), 0)
+  return Math.min(1, (cross / ((a.length - 1) * Math.sqrt(x.variance * y.variance))) ** 2)
+}
+
+export function fitPanel(data: Data, command: Command, selected: number[]): Model {
+  const absorbed = command.name === 'areg'
+  allowOptions(command, absorbed ? [] : ['fe', 're'], absorbed ? ['absorb', 'level'] : ['level'])
+  if (command.options.has('fe') && command.options.has('re')) throw new Error('fe 和 re 不能同时指定。')
+  const random = !absorbed && !command.options.has('fe')
+  if (command.weight) throw new Error('面板和吸收回归的加权估计暂未支持。')
+  const settings = command.options.get('absorb')
+  const cursor = new Cursor(settings ?? [])
+  const panelName = absorbed ? cursor.name() : data.time?.panel
+  if (!panelName) throw new Error('请先使用 xtset 指定面板变量。')
+  cursor.done()
+  const panel = variable(data, panelName)
+  if (isString(data.variables[panel])) throw new Error('当前吸收变量需要数值编码。')
+  const args = new Cursor(command.arguments)
+  const dependent = response(data, args.take())
+  const terms = designTerms(data, command.arguments.slice(args.index))
+  const sample: number[] = []
+  const y: number[] = []
+  const groups = new Map<Value, number[]>()
+  for (const row of selected) {
+    const membership = numeric(data.rows[row][panel])
+    const value = numeric(dependent.read(row))
+    if (membership === null || value === null || !complete(terms, row)) continue
+    if (!Number.isSafeInteger(membership) || membership < 0) throw new Error('面板或吸收变量必须是非负整数。')
+    const group = groups.get(membership) ?? []
+    group.push(y.length)
+    groups.set(membership, group)
+    sample.push(row)
+    y.push(value)
+  }
+  const n = sample.length, g = groups.size
+  if (g < 2) throw new Error('面板估计至少需要两个有效组。')
+  const columns = modelColumns(terms, sample)
+  const k = columns.length
+  const modelDf = k - 1, residualDf = n - g - modelDf
+  if (residualDf < 1) throw new Error('吸收固定效应后残差自由度不足。')
+  const raw = sample.map(row => columns.map(column => column.at(row)))
+  const means = columns.map((_, i) => moments(raw.map(row => row[i])).mean!)
+  const yMean = moments(y).mean!
+  const entries = [...groups.values()].map(rows => ({
+    rows,
+    covariates: columns.map((_, i) => moments(rows.map(row => raw[row][i])).mean!),
+    outcome: moments(rows.map(row => y[row])).mean!,
+  }))
+  const adjusted = raw.map(row => [...row]), adjustedY = [...y]
+  entries.forEach(group => group.rows.forEach(row => {
+    adjusted[row] = raw[row].map((value, i) => value - group.covariates[i] + means[i])
+    adjustedY[row] = y[row] - group.outcome + yMean
+  }))
+  const owner: number[] = []
+  entries.forEach((group, i) => group.rows.forEach(row => { owner[row] = i }))
+  const within = leastSquares(new Matrix(adjusted), adjustedY, '组内设计矩阵')
+  const mse = within.sse / residualDf
+  const wtss = moments(adjustedY).variance! * (n - 1)
+  if (!(mse > 0) || within.sse <= wtss * 1e-27 || !Number.isFinite(mse)) throw new Error('组内变异不足或完全拟合，无法可靠估计推断统计量。')
+  let model = within
+  let variance = mse
+  let sigmaU: number | null = null
+  let df: number | undefined = residualDf
+  if (random) {
+    if (g <= k) throw new Error('有效面板数不足，无法计算随机效应的组间方差。')
+    const between = leastSquares(new Matrix(entries.map(group => group.covariates)), entries.map(group => group.outcome), '组间设计矩阵')
+    const harmonic = g / entries.reduce((sum, group) => sum + 1 / group.rows.length, 0)
+    sigmaU = Math.max(0, between.sse / (g - k) - mse / harmonic)
+    entries.forEach(group => {
+      const theta = 1 - Math.sqrt(mse / (group.rows.length * sigmaU! + mse))
+      group.rows.forEach(row => {
+        adjusted[row] = raw[row].map((value, i) => value - theta * group.covariates[i])
+        adjustedY[row] = y[row] - theta * group.outcome
+      })
+    })
+    model = leastSquares(new Matrix(adjusted), adjustedY, '随机效应 GLS 设计矩阵')
+    variance = model.sse / (n - k)
+    df = undefined
+  }
+  const covariance = model.bread.mul(variance)
+  const { coefficients } = model
+  const level = confidence(command)
+  const predictions = (row: number) => complete(terms, row) ? columns.reduce((sum, col, i) => sum + col.at(row) * coefficients[i], 0) : null
+  const meanPredictions = entries.map(group => group.covariates.reduce((sum, value, i) => sum + value * coefficients[i], 0))
+  const groupErrors = entries.map((group, i) => group.outcome - meanPredictions[i])
+  const sst = moments(y).variance! * (n - 1)
+  const r2 = absorbed ? 1 - within.sse / sst : undefined
+  const adjR2 = absorbed ? 1 - (1 - r2!) * (n - 1) / residualDf : undefined
+  const rw = random ? squaredCorrelation(raw.map((row, i) => {
+    const centeredPrediction = coefficients.reduce((sum, b, j) => sum + b * row[j], 0)
+    return centeredPrediction - meanPredictions[owner[i]]
+  }), withinCentered()) : 1 - within.sse / wtss
+  const t = (modelDf && !random) ? Math.max(0, (wtss - within.sse) / modelDf / mse) :
+    modelDf ? randomWald() : null
+  const p = t === null ? null : random ? chisqTail(t, modelDf) : fTail(t, modelDf, residualDf)
+  const inferred = coefficients.map((value, i) => inference(value, covariance.get(i, i), level, df))
+  const pooled = random ? undefined : leastSquares(new Matrix(raw), y, '混合回归设计矩阵')
+  const groupF = pooled && Math.max(0, (pooled.sse - within.sse) / (g - 1) / mse)
+  const sizes = moments(entries.map(group => group.rows.length))
+  const effects = random ? sigmaU! : moments(groupErrors).variance!
+  const name = data.variables[panel].name
+  return {
+    method: command.name, outcome: dependent.name, names: columns.map(col => col.name), coefficients, covariance: covariance.to2DArray(),
+    n, df, modelDf, statistic: t, p, level, robust: false, r2, adjR2, rmse: absorbed ? Math.sqrt(mse) : undefined,
+    standardErrors: inferred.map(item => item.se), intervals: inferred.map(item => [item.lower, item.upper]), pValues: inferred.map(item => item.p),
+    fitted: predictions, observed: row => numeric(dependent.read(row)), design: raw, errors: model.residuals, sample, intercept: true, unitWeights: true, data,
+    panel: { name, groups: g, random, min: sizes.min!, max: sizes.max!, mean: n / g,
+      within: rw, between: squaredCorrelation(entries.map(group => group.outcome), meanPredictions),
+      overall: squaredCorrelation(y, sample.map(row => predictions(row)!)), sigmaU: Math.sqrt(effects), sigmaE: Math.sqrt(mse),
+      rho: effects / (effects + mse), corr: groupErrors.length ? signedCorr(groupErrors, meanPredictions) : undefined,
+      groupF, groupP: groupF === undefined ? undefined : fTail(groupF, g - 1, residualDf) },
+  }
+
+  function withinCentered() { return y.map((value, i) => value - entries[owner[i]].outcome) }
+  function randomWald() {
+    const sub = covariance.subMatrix(0, modelDf - 1, 0, modelDf - 1)
+    const b = Matrix.columnVector(coefficients.slice(0, modelDf))
+    return b.transpose().mmul(decompose(sub, '随机效应协方差').solve(b)).get(0, 0)
+  }
+}
+
+function signedCorr(a: number[], b: number[]) {
+  const squared = squaredCorrelation(a, b)
+  if (squared === undefined) return undefined
+  const xm = moments(a).mean!, ym = moments(b).mean!
+  const sign = a.reduce((sum, value, i) => sum + (value - xm) * (b[i] - ym), 0)
+  return Math.sign(sign) * Math.sqrt(squared)
+}

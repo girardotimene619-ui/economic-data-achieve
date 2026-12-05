@@ -1,6 +1,6 @@
 # 经济数据资料库
 
-本地优先的静态网站，面向 Windows 桌面版 Chrome / Edge。选定资料根目录后，可以整理资料条目的元数据，预览真实表格并导出 PNG 图表，或者清洗工作表并将结果直接写回已授权的目录。文件和元数据在浏览器中本地处理，运行时资源均随构建产物部署。
+本地优先的静态网站，面向 Windows 桌面版 Chrome / Edge。选定资料根目录后，可以整理资料条目的元数据，预览真实表格并导出论文图表，清洗工作表，或在本地运行 Stata 兼容的数据分析。文件和元数据在浏览器中本地处理，运行时资源均随构建产物部署。
 
 ## 启动与构建
 
@@ -15,7 +15,7 @@ npm run dev
 
 ```sh
 npm run build
-npm run preview
+npm start
 ```
 
 也可以将 `dist/` 中的文件部署到 HTTPS 静态服务器。目录读写需要安全上下文，且由浏览器处理系统目录选择与授权。
@@ -38,6 +38,24 @@ npm run preview
 
 文件系统 API 无法锁住系统中的外部程序。请避免在应用执行写入时用其他程序编辑同一个输出文件。跨系统移动文件时，原句柄可能无法证明身份，需要手动重新关联。
 
+## 数据分析
+
+1. 从左侧选中 XLSX、XLS 或 UTF-8 CSV，进入「数据分析」。选择工作表和表头行。默认载入表头下方的全部数据，可在「数据行」输入工作表的物理行号范围，例如 `5:100`，再点击「应用」。命令使用右侧变量列表中的名称。
+2. 每行输入一条 Stata 命令，点击「运行」或按 **F5**。结果和错误依次追加，历史命令可逐条复制。切换顶部页面会保留会话。应用不同表头或范围、切换文件或重新加载网页会新建工作数据，可提前导出。
+3. 数据变换只作用于内存。解析和计算都在浏览器 Worker 中执行。可用模型、选项和数据限制见[兼容清单](docs/stata-compatibility.md)。
+4. 「生成 do 文件」下载 `analysis.do`。「导出结果」可下载结果 TXT，或下载包含 `analysis.do`、`analysis-input.csv` 和 `results.txt` 的复现 ZIP。解压后在 Stata 中切换到解压目录并运行 `do analysis.do`，也可修改脚本中的 `data_root`。脚本记录源路径、工作表、表头及选中范围，重建同一份初始数据，再依次执行成功的命令。
+
+以下命令可粘贴到分析窗口，数据使用 [synthetic.csv](tests/stata/synthetic.csv)。也可直接在 Stata 中运行 [example.do](tests/stata/example.do)。
+
+```stata
+describe
+summarize y x z, detail
+xtset id year
+generate double x_lag = L.x
+regress y x z, vce(cluster id)
+xtreg y x z, fe
+```
+
 ## 测试
 
 ```sh
@@ -51,3 +69,5 @@ npm run test:e2e
 Linux 上已有 Chromium 时也可运行 `ECONOMIC_CHROMIUM=/usr/bin/chromium npm run test:e2e`。Playwright 访问实际的静态构建，通过 Chromium 的 OPFS 及 IndexedDB 验证文件读写和刷新恢复，用适配器控制目录选择与权限状态。
 
 目标平台原生检查使用 Windows Chrome 和 Edge 各运行一次本地静态预览。选择一个含 CSV 和多工作表 Excel 的测试目录，验证授权及重开恢复、浏览器权限撤销与重新授权、改名后的索引提示、清洗结果在系统文件管理器中出现，以及原始文件字节保持一致。
+
+Stata 兼容性测试使用 Stata 手册公布的普通、稳健、聚类、吸收效应和面板回归结果，以及独立的 NumPy／SciPy 数值参考。可在 Stata 中运行 [compare.do](tests/stata/compare.do)，再运行 [compare.py](tests/stata/compare.py) 比较两端未舍入的数值和变换后数据。命令和误差容限见[对照验证说明](tests/stata/README.md)。

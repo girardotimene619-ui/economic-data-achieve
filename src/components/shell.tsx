@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import { ChevronDown, ChevronRight, Database, FileSpreadsheet, Folder, FolderInput, FolderOpen, Home, Moon, RefreshCw, Search, Settings, Star, Sun, Tag, WandSparkles, X } from 'lucide-react'
+import { ChartNoAxesColumnIncreasing, ChevronDown, ChevronRight, Database, FileSpreadsheet, Folder, FolderInput, FolderOpen, Home, Moon, RefreshCw, Search, Settings, Star, Sun, Tag, WandSparkles, X } from 'lucide-react'
 import { basename, isUnder, parent, saveSetting } from '../services/filesystem/local'
 import { availableDatasetPaths, ownerOf } from '../services/metadata'
-import { initialize, refresh, removeImportedDirectories, report, requestRoot, selectFile, selectIndexFolder, update, useArchive } from '../stores/archive'
+import { atPage, initialize, refresh, removeImportedDirectories, report, requestRoot, selectFile, selectIndexFolder, update, useArchive } from '../stores/archive'
 import { Button } from './ui'
 
 export function Topbar() {
@@ -25,6 +25,7 @@ export function Topbar() {
     <nav aria-label="页面">
       <Button variant={page === 'library' ? 'active' : 'ghost'} onClick={() => navigate('library')}><Database size={19} />资料库</Button>
       <Button variant={page === 'cleaning' ? 'active' : 'ghost'} onClick={() => navigate('cleaning')}><WandSparkles size={19} />数据清洗</Button>
+      <Button variant={page === 'analysis' ? 'active' : 'ghost'} onClick={() => navigate('analysis')}><ChartNoAxesColumnIncreasing size={19} />数据分析</Button>
     </nav>
     <form className="top-search" onSubmit={event => { event.preventDefault(); navigate('library'); useArchive.getState().visit('all') }}>
       <Search size={17} /><input ref={search} aria-label="搜索资料" placeholder="搜索文件、资料、标签…" value={query} onChange={event => update({ query: event.target.value })} />
@@ -191,7 +192,7 @@ export function useShell() {
     const refreshVisible = () => {
       if (useArchive.getState().ready && document.visibilityState === 'visible') void refresh()
     }
-    const hash = () => update({ page: location.hash === '#cleaning' ? 'cleaning' : 'library' })
+    const hash = () => update({ page: atPage() })
     window.addEventListener('focus', refreshVisible)
     document.addEventListener('visibilitychange', refreshVisible)
     window.addEventListener('hashchange', hash)

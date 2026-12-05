@@ -6,7 +6,7 @@ import { loadArchiveCache, loadCatalog, saveCatalog } from '../services/metadata
 import { scan } from '../services/filesystem/local'
 
 type View = 'all' | 'favorites' | 'tags' | 'directory'
-type Page = 'library' | 'cleaning'
+type Page = 'library' | 'cleaning' | 'analysis'
 interface State extends Snapshot {
   root?: FileSystemDirectoryHandle
   indexFolder?: FileSystemDirectoryHandle
@@ -37,7 +37,7 @@ interface State extends Snapshot {
   select: (id: string, path?: string, inTree?: boolean) => void
   navigate: (page: Page) => void
 }
-const atPage = (): Page => location.hash === '#cleaning' ? 'cleaning' : 'library'
+export const atPage = (): Page => location.hash === '#cleaning' ? 'cleaning' : location.hash === '#analysis' ? 'analysis' : 'library'
 
 function chooseDatasetFile(item: Dataset | undefined, files: Snapshot['files'], preferred?: string) {
   if (!item) return ''
