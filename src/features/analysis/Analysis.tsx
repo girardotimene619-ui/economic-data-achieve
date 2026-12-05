@@ -308,12 +308,15 @@ function AnalysisSession({ file, active }: { file: LocalFile; active: boolean })
           <DownloadButton disabled={!summary || busy} onExport={format => send({ kind: 'export', format }, 'exporting')} />
         </div>
         {availableFiles.length > 0 && <div className="analysis-export-buttons">
-          <Button asChild variant="active">
-            <select aria-label="会话数据文件" value={downloadFile} onChange={event => setDownloadFile(event.target.value)}>
-              <option value="">选择 DTA</option>
-              {availableFiles.map(name => <option key={name}>{name}</option>)}
-            </select>
-          </Button>
+          <div className="analysis-dta-choice">
+            <Button asChild variant="active">
+              <select aria-label="会话数据文件" value={downloadFile} onChange={event => setDownloadFile(event.target.value)}>
+                <option value="">选择 DTA</option>
+                {availableFiles.map(name => <option key={name}>{name}</option>)}
+              </select>
+            </Button>
+            <ChevronDown size={12} aria-hidden="true" />
+          </div>
           <Button variant="active" disabled={busy || !downloadFile} onClick={() => send({ kind: 'download-data', name: downloadFile }, 'exporting')}>下载 DTA</Button>
         </div>}
       </section>

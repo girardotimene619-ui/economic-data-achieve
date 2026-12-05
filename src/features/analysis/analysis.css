@@ -57,8 +57,12 @@
 .analysis-right .analysis-scroll { max-height: 330px; }
 .analysis-right table td { overflow-wrap: anywhere; }
 .analysis-export-buttons { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-.analysis-export-buttons > .button, .analysis-export-menu > .button { display: flex; flex-direction: column; width: 100%; gap: 3px; min-height: 54px; font-size: 12px; color: var(--text); white-space: normal; }
+.analysis-export-buttons + .analysis-export-buttons { margin-top: 8px; }
+.analysis-export-buttons > .button, .analysis-export-menu > .button, .analysis-dta-choice > select { display: flex; flex-direction: column; width: 100%; gap: 3px; min-height: 54px; font-size: 12px; color: var(--text); white-space: normal; }
 .analysis-export-buttons svg { color: var(--accent); }
+.analysis-dta-choice { display: grid; position: relative; min-width: 0; }
+.analysis-dta-choice > select { appearance: none; flex-direction: row; padding-inline: 24px; text-align: center; text-align-last: center; }
+.analysis-dta-choice > svg { position: absolute; inset-inline-end: 8px; top: 50%; transform: translateY(-50%); color: var(--text); pointer-events: none; }
 .analysis-export-menu { position: relative; }
 .analysis-export-menu > .button span { display: flex; align-items: center; gap: 2px; }
 .analysis-export-options { display: grid; position: absolute; min-width: 145px; z-index: 2; top: calc(100% + 4px); right: 0; border-radius: 9px; padding: 4px; }
