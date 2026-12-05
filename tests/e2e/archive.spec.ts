@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
-import { utils, write } from 'xlsx'
+import { readFile } from 'node:fs/promises'
+import { CFB, utils, write } from 'xlsx'
 import type { Archive } from '../../src/services/metadata'
 
 declare global {
@@ -319,22 +320,75 @@ test('用第 4 行的横排年份绘制指标，跨越表格预览行数并导�
   await indicator.selectOption({ label: '经常账户余额（第 18 行）' })
   await expect(indicator.getByRole('option', { name: /一、经常账户/ })).toHaveCount(0)
   await detail.getByRole('button', { name: '生成图表' }).click()
-  await expect(detail.getByRole('img', { name: '期间与经常账户余额的折线图' }).locator('canvas')).toBeVisible()
+  const figure = detail.getByRole('img', { name: '期间与经常账户余额的折线图' })
+  await expect(figure.locator('canvas')).toBeVisible()
+  await expect(figure).toHaveCSS('background-color', 'rgb(255, 255, 255)')
   await expect(detail.getByText('1 个期间没有有效数值，已留空。')).toBeVisible()
   await expect(detail.getByRole('button', { name: '导出图片' })).toBeEnabled()
   const downloadPromise = page.waitForEvent('download')
   await detail.getByRole('button', { name: '导出图片' }).click()
-  expect((await downloadPromise).suggestedFilename()).toBe('国际收支.png')
+  const download = await downloadPromise
+  expect(download.suggestedFilename()).toBe('国际收支.png')
+  expect((await readFile(await download.path())).subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a')
+  for (const [type, label] of [['bar', '柱状图'], ['scatter', '散点图']]) {
+    await detail.getByLabel('图表类型').selectOption(type)
+    await detail.getByRole('button', { name: '生成图表' }).click()
+    await expect(detail.getByRole('img', { name: `期间与经常账户余额的${label}` })).toHaveCSS('background-color', 'rgb(255, 255, 255)')
+  }
 
   await expect.poll(async () => {
     const index = await page.evaluate(() => window.fixture.cachedArchive())
     const chart = index.datasets[0].chart
-    return chart?.layout === 'period-columns' ? chart.rowLabel : undefined
-  }).toBe('经常账户余额')
+    return chart?.layout === 'period-columns' ? [chart.rowLabel, chart.type] : undefined
+  }).toEqual(['经常账户余额', 'scatter'])
   await page.reload()
   await page.getByRole('button', { name: /^国际收支 / }).click()
   await detail.getByLabel('表头行').fill('4')
   await expect(indicator).toHaveValue('13')
+  await detail.getByLabel('图表类型').selectOption('table')
+  await detail.getByRole('button', { name: '生成三线表' }).click()
+  const paper = detail.getByRole('region', { name: '三线表预览' })
+  await expect(paper.getByRole('columnheader')).toHaveText(['期间', '经常账户余额'])
+  await expect(paper.getByRole('row').nth(1)).toContainText('2015')
+  await expect(paper.getByRole('row').nth(2).getByRole('cell', { name: '—', exact: true })).toBeVisible()
+  await expect(paper.getByRole('row').nth(3)).toContainText('2024')
+})
+
+test('按列生成三线表并导出包含完整数据的可编辑 Word 表格', async ({ page }) => {
+  await openFixture(page)
+  const rows = Array.from({ length: 24 }, (_, index) =>
+    `${index === 23 ? '最后一行' : `观测${index}`},${index === 0 ? '' : index},内部备注`)
+  await page.evaluate(text => window.fixture.put('样本统计.csv', text), ['样本,金额,备注', ...rows].join('\n'))
+  await page.getByRole('button', { name: '选择本地文件夹' }).click()
+  await page.getByRole('button', { name: /^样本统计 / }).click()
+  const detail = page.getByRole('complementary', { name: '资料详情' })
+  await detail.getByLabel('图表类型').selectOption('table')
+  await detail.getByText('导出字段（3 / 3）', { exact: true }).click()
+  await detail.getByRole('checkbox', { name: '备注', exact: true }).uncheck()
+  await detail.getByRole('button', { name: '生成三线表' }).click()
+  const paper = detail.getByRole('region', { name: '三线表预览' })
+  await expect(paper.getByRole('columnheader')).toHaveText(['样本', '金额'])
+  await expect(paper.getByRole('table')).toHaveCSS('border-top-width', '2px')
+  await expect(paper.locator('thead')).toHaveCSS('border-bottom-width', '1px')
+  await expect(paper.getByRole('row')).toHaveCount(21)
+  const downloadPromise = page.waitForEvent('download')
+  await detail.getByRole('button', { name: '导出 Word' }).click()
+  const download = await downloadPromise
+  expect(download.suggestedFilename()).toBe('样本统计.docx')
+  const archive = CFB.read(await readFile(await download.path()), { type: 'buffer' })
+  const index = archive.FullPaths.findIndex((path: string) => path.endsWith('/word/document.xml'))
+  expect(index).toBeGreaterThan(0)
+  const xml = Buffer.from(archive.FileIndex[index].content).toString('utf8')
+  expect(xml).toContain('<w:tbl>')
+  expect(xml).toContain('<w:tblHeader')
+  expect(xml).toContain('最后一行')
+  expect(xml).not.toContain('内部备注')
+  const borders = xml.match(/<w:tblBorders>(.*?)<\/w:tblBorders>/)?.[1] ?? ''
+  expect(borders).toMatch(/<w:top w:val="single"/)
+  expect(borders).toMatch(/<w:bottom w:val="single"/)
+  expect(borders).toMatch(/<w:insideH w:val="none"/)
+  expect(borders).toMatch(/<w:insideV w:val="none"/)
+  expect(xml).toMatch(/<w:tcBorders><w:bottom w:val="single"/)
 })
 
 test('编辑、收藏、检索、图表导出、完整清洗与刷新恢复', async ({ page }, info) => {

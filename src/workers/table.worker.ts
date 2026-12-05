@@ -1,6 +1,7 @@
 import { clean, type Rules } from '../engines/cleaning/clean'
 import { chartData, chartIndicators } from '../services/tabular/chart'
 import type { ChartConfig } from '../services/metadata'
+import { makePaperTable, paperPreviewRows, type PaperTableSelection } from '../services/tabular/paperTable'
 import { searchRows, type RowSearch } from '../services/tabular/rows'
 import { makeTable, openBook, serialize, summarize, type Book, type Sheet, type Table } from '../services/tabular/table'
 
@@ -10,6 +11,8 @@ export interface WorkerTasks {
   clean: { input: { rules: Rules; header: number }; output: { stats: ReturnType<typeof clean>['stats']; preview: ReturnType<typeof summarize> } }
   export: { input: { rules: Rules; header: number; format: 'csv' | 'xlsx'; bom: boolean }; output: Blob }
   chart: { input: ChartConfig; output: ReturnType<typeof chartData> }
+  paperTable: { input: PaperTableSelection; output: ReturnType<typeof makePaperTable> }
+  paperDocument: { input: { selection: PaperTableSelection; title: string }; output: Blob }
   chartIndicators: { input: number; output: ReturnType<typeof chartIndicators> }
   rows: { input: RowSearch; output: ReturnType<typeof searchRows> }
 }
@@ -29,6 +32,13 @@ async function execute(request: Request) {
     return summarize(table, sheet.rows.length)
   }
   if (request.method === 'chart') return chartData(table, request.payload)
+  if (request.method === 'paperTable') return makePaperTable(table, request.payload, paperPreviewRows)
+  if (request.method === 'paperDocument') {
+    const { selection, title } = request.payload
+    const source = table
+    const { exportPaperDocument } = await import('../services/tabular/word')
+    return exportPaperDocument(makePaperTable(source, selection), title)
+  }
   if (request.method === 'chartIndicators') return chartIndicators(table, request.payload)
   if (request.method === 'rows') return searchRows(table, request.payload)
   const { rules, header } = request.payload

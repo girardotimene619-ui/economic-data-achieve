@@ -53,7 +53,9 @@ export function chartIndicators(table: Table, labelColumn: number) {
   })
 }
 
-function periodChart(table: Table, config: Extract<ChartConfig, { layout: 'period-columns' }>): ChartData {
+export type IndicatorSelection = Pick<Extract<ChartConfig, { layout: 'period-columns' }>, 'labelColumn' | 'row' | 'rowLabel'>
+
+export function periodChart(table: Table, config: IndicatorSelection): ChartData {
   const periods = periodColumns(table.columns)
   if (!periods.length) throw new Error('表头中没有可识别的年份、季度、月份或日期。')
   const row = table.rows[config.row]
