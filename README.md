@@ -11,6 +11,8 @@ npm ci
 npm run dev
 ```
 
+更新项目后，请先停止正在运行的开发服务器，再运行 `npm run dev`。开发启动和构建会核对已安装依赖，缺少依赖或版本不符时会按锁文件重新安装。安装需要访问 npm 注册表。如安装中断，可以在项目根目录重新运行 `npm ci`。
+
 从 Chrome / Edge 打开 Vite 输出的 localhost 地址。生产构建和本地静态预览如下。
 
 ```sh
@@ -66,7 +68,7 @@ npx playwright install chromium
 npm run test:e2e
 ```
 
-Linux 上已有 Chromium 时也可运行 `ECONOMIC_CHROMIUM=/usr/bin/chromium npm run test:e2e`。Playwright 访问实际的静态构建，通过 Chromium 的 OPFS 及 IndexedDB 验证文件读写和刷新恢复，用适配器控制目录选择与权限状态。
+Linux 上已有 Chromium 时也可运行 `ECONOMIC_CHROMIUM=/usr/bin/chromium npm run test:e2e`。设置 `ECONOMIC_E2E_DEV=1` 可改在 Vite 开发服务上执行同一套端到端测试。Playwright 访问实际的静态构建，通过 Chromium 的 OPFS 及 IndexedDB 验证文件读写和刷新恢复，用适配器控制目录选择与权限状态。
 
 目标平台原生检查使用 Windows Chrome 和 Edge 各运行一次本地静态预览。选择一个含 CSV 和多工作表 Excel 的测试目录，验证授权及重开恢复、浏览器权限撤销与重新授权、改名后的索引提示、清洗结果在系统文件管理器中出现，以及原始文件字节保持一致。
 

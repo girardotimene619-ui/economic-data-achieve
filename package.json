@@ -9,7 +9,9 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "test:e2e": "playwright test",
-    "start": "vite preview --host localhost"
+    "start": "vite preview --host localhost",
+    "predev": "node scripts/ensure-dependencies.mjs",
+    "prebuild": "node scripts/ensure-dependencies.mjs"
   },
   "repository": {
     "type": "git",
