@@ -115,6 +115,13 @@ export async function openBook(file: File): Promise<Book> {
   }
 }
 
+export function uniqueColumnLabel(title: string, used: Set<string>) {
+  let label = title
+  for (let suffix = 2; used.has(label); suffix++) label = title + ' (' + suffix + ')'
+  used.add(label)
+  return label
+}
+
 export function makeTable(sheet: Sheet, header: number): Table {
   if (!Number.isInteger(header) || header < 0 || header >= sheet.rows.length || !sheet.width) throw new Error('当前工作表没有有效表头，请选择含列名的行。')
   const rawHeader = sheet.rows[header]
@@ -122,9 +129,7 @@ export function makeTable(sheet: Sheet, header: number): Table {
   const used = new Set<string>()
   const columns = Array.from({ length: sheet.width }, (_, id) => {
     const title = isMissing(rawHeader[id]) ? '列 ' + (id + 1) : String(rawHeader[id]).trim()
-    let label = title
-    for (let suffix = 2; used.has(label); suffix++) label = title + ' (' + suffix + ')'
-    used.add(label)
+    const label = uniqueColumnLabel(title, used)
     return { id, label, ...(label !== title ? { heading: title } : {}), type: infer(rows, id) }
   })
   return { columns, rows }

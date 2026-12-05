@@ -55,15 +55,20 @@ export function chartIndicators(table: Table, labelColumn: number) {
 
 export type IndicatorSelection = Pick<Extract<ChartConfig, { layout: 'period-columns' }>, 'labelColumn' | 'row' | 'rowLabel'>
 
-export function periodChart(table: Table, config: IndicatorSelection): ChartData {
-  const periods = periodColumns(table.columns)
+export function periodIndicatorValues(table: Table, periods: ReturnType<typeof periodColumns>, config: IndicatorSelection) {
   if (!periods.length) throw new Error('表头中没有可识别的年份、季度、月份或日期。')
   const row = table.rows[config.row]
   if (!row || !table.columns[config.labelColumn] || periods.some(period => period.id === config.labelColumn) ||
     indicatorName(row, config.labelColumn) !== config.rowLabel) throw new Error('请选择当前工作表中的指标。')
   const values = periods.map(period => chartNumber(row[period.id]) ?? null)
+  if (values.every(value => value === null)) throw new Error('此指标在时间列中没有有效数值。')
+  return values
+}
+
+export function periodChart(table: Table, config: IndicatorSelection): ChartData {
+  const periods = periodColumns(table.columns)
+  const values = periodIndicatorValues(table, periods, config)
   const points = values.flatMap((value, index): [number, number][] => value === null ? [] : [[index, value]])
-  if (!points.length) throw new Error('此指标在时间列中没有有效数值。')
   return {
     xLabel: '期间', yLabel: config.rowLabel, categories: periods.map(period => period.label),
     values, points, numericX: false, skipped: periods.length - points.length,

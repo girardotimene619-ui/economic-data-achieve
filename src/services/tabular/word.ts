@@ -1,5 +1,5 @@
 import { CFB } from 'xlsx'
-import { paperCellText, paperNumberColumn, type PaperTable } from './paperTable'
+import { paperCellText, type PaperTable } from './paperTable'
 
 const documentType = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
 const margin = 1440
@@ -31,11 +31,11 @@ function border(side: string, weight?: number) {
     : ' w:val="single" w:sz="' + weight + '" w:color="000000"/>')
 }
 
-function paragraph(text: string, alignment: 'left' | 'center' | 'right', bold = false, caption = false) {
+function paragraph(text: string, bold = false, caption = false) {
   const content = xmlText(text).split(/\r\n|\r|\n/)
     .map(line => '<w:t xml:space="preserve">' + line + '</w:t>').join('<w:br/>')
   const properties = (caption ? '<w:keepNext/>' : '') +
-    '<w:spacing w:before="0" w:after="' + (caption ? 140 : 0) + '"/><w:jc w:val="' + alignment + '"/>'
+    '<w:spacing w:before="0" w:after="' + (caption ? 140 : 0) + '"/><w:jc w:val="center"/>'
   return '<w:p><w:pPr>' + properties + '</w:pPr><w:r><w:rPr>' + font +
     (bold ? '<w:b/>' : '') + '<w:sz w:val="21"/><w:szCs w:val="21"/></w:rPr>' + content + '</w:r></w:p>'
 }
@@ -51,11 +51,10 @@ function tableXml(paper: PaperTable, width: number) {
 
   function row(values: string[], header = false) {
     const rowProperties = '<w:trPr><w:cantSplit/>' + (header ? '<w:tblHeader/>' : '') + '</w:trPr>'
-    const cells = paper.columns.map((column, index) => {
-      const cellProperties = '<w:tcW w:w="' + widths[index] + '" w:type="dxa"/>' +
-        (header ? '<w:tcBorders>' + border('bottom', 4) + '</w:tcBorders>' : '')
-      const alignment = header ? 'center' : paperNumberColumn(column) ? 'right' : 'left'
-      return '<w:tc><w:tcPr>' + cellProperties + '</w:tcPr>' + paragraph(values[index], alignment, header) + '</w:tc>'
+    const cells = widths.map((columnWidth, index) => {
+      const cellProperties = '<w:tcW w:w="' + columnWidth + '" w:type="dxa"/>' +
+        (header ? '<w:tcBorders>' + border('bottom', 4) + '</w:tcBorders>' : '') + '<w:vAlign w:val="center"/>'
+      return '<w:tc><w:tcPr>' + cellProperties + '</w:tcPr>' + paragraph(values[index], header) + '</w:tc>'
     })
     return '<w:tr>' + rowProperties + cells.join('') + '</w:tr>'
   }
@@ -72,7 +71,7 @@ export function exportPaperDocument(paper: PaperTable, title: string): Blob {
   const section = '<w:sectPr><w:pgSz w:w="' + width + '" w:h="' + height + '" w:orient="' +
     (landscape ? 'landscape' : 'portrait') + '"/><w:pgMar w:top="' + margin + '" w:right="' + margin +
     '" w:bottom="' + margin + '" w:left="' + margin + '" w:header="708" w:footer="708" w:gutter="0"/></w:sectPr>'
-  const document = '<w:document xmlns:w="' + namespaces.word + '"><w:body>' + paragraph(title, 'center', true, true) +
+  const document = '<w:document xmlns:w="' + namespaces.word + '"><w:body>' + paragraph(title, true, true) +
     tableXml(paper, width - 2 * margin) + section + '</w:body></w:document>'
   const coreProperties = '<cp:coreProperties xmlns:cp="' + namespaces.package +
     '/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>' + xmlText(title) + '</dc:title></cp:coreProperties>'

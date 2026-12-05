@@ -211,17 +211,18 @@ textarea { min-height: 72px; resize: vertical; }
 .chart-surface { width: 100%; height: 270px; background: #fff; }
 .paper-columns { flex: 1; min-width: 0; font-size: 12px; }
 .paper-columns summary { cursor: pointer; padding: 4px 6px; }
+.paper-indicators { position: relative; flex: 1 1 116px; }
+.paper-indicators summary { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; }
 .paper-column-list { display: grid; gap: 3px; max-height: 140px; overflow: auto; padding: 4px 6px; }
 .paper-column-list label { display: flex; align-items: center; gap: 7px; overflow-wrap: anywhere; }
 .paper-column-list input { flex-shrink: 0; }
+.paper-indicators .paper-column-list { position: absolute; top: calc(100% + 3px); inset-inline-end: 0; z-index: 1; width: max-content; min-width: 100%; max-width: min(280px, 78vw); max-height: 210px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); box-shadow: 0 4px 16px #0002; }
 .paper-table-scroll { max-width: 100%; overflow: auto; padding: 12px; background: #fff; color: #222; }
 .paper-table { width: 100%; border-collapse: collapse; border-block: 2px solid #222; font-family: "Times New Roman", SimSun, "Songti SC", "Noto Serif CJK SC", serif; font-size: 13px; }
 .paper-table caption { caption-side: top; margin-bottom: 7px; text-align: center; font-weight: 700; }
 .paper-table thead { border-bottom: 1px solid #222; }
-.paper-table th, .paper-table td { padding: 5px 8px; vertical-align: top; white-space: pre-wrap; }
-.paper-table th { text-align: center; min-width: 65px; }
-.paper-table td { text-align: left; }
-.paper-table .paper-number { text-align: right; font-variant-numeric: tabular-nums; }
+.paper-table th, .paper-table td { padding: 5px 8px; text-align: center; vertical-align: middle; white-space: pre-wrap; font-variant-numeric: tabular-nums; }
+.paper-table th { min-width: 65px; }
 .chart-empty { display: flex; align-items: center; justify-content: center; min-height: 75px; gap: 7px; border: 1px dashed var(--border); border-radius: 8px; }
 .raw-details { border-top: 1px solid var(--border); padding-top: 5px; font-size: 12px; }
 .raw-details summary { cursor: pointer; color: var(--muted); }

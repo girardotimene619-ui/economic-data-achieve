@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Download, type Page } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
 import { CFB, utils, write } from 'xlsx'
 import type { Archive } from '../../src/services/metadata'
@@ -15,6 +15,17 @@ declare global {
       breakProjectArchive(): Promise<void>
     }
   }
+}
+
+async function readWordDocument(download: Download) {
+  const archive = CFB.read(await readFile(await download.path()), { type: 'buffer' })
+  expect(archive.FullPaths).toEqual(expect.arrayContaining([
+    expect.stringMatching(/\/\[Content_Types\]\.xml$/),
+    expect.stringMatching(/\/_rels\/\.rels$/),
+  ]))
+  const index = archive.FullPaths.findIndex((path: string) => path.endsWith('/word/document.xml'))
+  expect(index).toBeGreaterThan(0)
+  return Buffer.from(archive.FileIndex[index].content).toString('utf8')
 }
 
 // OPFS uses real Chromium file handles and IndexedDB cloning. The directory
@@ -352,6 +363,33 @@ test('用第 4 行的横排年份绘制指标，跨越表格预览行数并导�
   await expect(paper.getByRole('row').nth(1)).toContainText('2015')
   await expect(paper.getByRole('row').nth(2).getByRole('cell', { name: '—', exact: true })).toBeVisible()
   await expect(paper.getByRole('row').nth(3)).toContainText('2024')
+
+  await detail.getByText('指标（已选 1 项）', { exact: true }).click()
+  const picker = detail.getByRole('group', { name: '选择要导出的指标' })
+  await expect(picker.getByRole('checkbox', { name: '经常账户余额（第 18 行）' })).toBeChecked()
+  await picker.getByRole('checkbox', { name: '明细 12（第 17 行）' }).check()
+  await expect(detail.getByRole('button', { name: '导出 Word' })).toBeDisabled()
+  await detail.getByRole('button', { name: '生成三线表' }).click()
+  await expect(picker).toBeHidden()
+  await expect(paper.getByRole('columnheader')).toHaveText(['期间', '明细 12', '经常账户余额'])
+  await expect(paper.getByRole('row').nth(1).getByRole('cell')).toHaveText(['2015', '12', '-17518.74'])
+  await expect(paper.getByRole('row').nth(2).getByRole('cell')).toHaveText(['2019', '13', '—'])
+  const tableDownload = page.waitForEvent('download')
+  await detail.getByRole('button', { name: '导出 Word' }).click()
+  const xml = await readWordDocument(await tableDownload)
+  expect(xml).toContain('明细 12')
+  expect(xml).toContain('经常账户余额')
+  expect(xml).toContain('-17518.74')
+
+  await detail.getByLabel('图表类型').selectOption('line')
+  await expect(indicator).toHaveValue('13')
+  await detail.getByLabel('数据布局').selectOption('columns')
+  await expect(picker).toHaveCount(0)
+  await expect(detail.getByText(/已识别到横排期间/)).toBeVisible()
+  await detail.getByLabel('X 轴').selectOption({ label: '项目' })
+  await detail.getByLabel('Y 轴').selectOption({ label: '2015' })
+  await detail.getByRole('button', { name: '生成图表' }).click()
+  await expect(detail.getByRole('img', { name: '项目与2015的折线图' }).locator('canvas')).toBeVisible()
 })
 
 test('按列生成三线表并导出包含完整数据的可编辑 Word 表格', async ({ page }) => {
@@ -371,18 +409,13 @@ test('按列生成三线表并导出包含完整数据的可编辑 Word 表格',
   await expect(paper.getByRole('table')).toHaveCSS('border-top-width', '2px')
   await expect(paper.locator('thead')).toHaveCSS('border-bottom-width', '1px')
   await expect(paper.getByRole('row')).toHaveCount(21)
+  await expect(paper.getByRole('cell', { name: '观测0' })).toHaveCSS('text-align', 'center')
+  await expect(paper.getByRole('cell', { name: '—', exact: true })).toHaveCSS('vertical-align', 'middle')
   const downloadPromise = page.waitForEvent('download')
   await detail.getByRole('button', { name: '导出 Word' }).click()
   const download = await downloadPromise
   expect(download.suggestedFilename()).toBe('样本统计.docx')
-  const archive = CFB.read(await readFile(await download.path()), { type: 'buffer' })
-  expect(archive.FullPaths).toEqual(expect.arrayContaining([
-    expect.stringMatching(/\/\[Content_Types\]\.xml$/),
-    expect.stringMatching(/\/_rels\/\.rels$/),
-  ]))
-  const index = archive.FullPaths.findIndex((path: string) => path.endsWith('/word/document.xml'))
-  expect(index).toBeGreaterThan(0)
-  const xml = Buffer.from(archive.FileIndex[index].content).toString('utf8')
+  const xml = await readWordDocument(download)
   expect(xml).toContain('<w:tbl>')
   expect(xml).toContain('<w:tblHeader')
   expect(xml).toContain('最后 &lt;一&amp;行&gt;')
@@ -393,6 +426,12 @@ test('按列生成三线表并导出包含完整数据的可编辑 Word 表格',
   expect(borders).toMatch(/<w:insideH w:val="none"/)
   expect(borders).toMatch(/<w:insideV w:val="none"/)
   expect(xml).toMatch(/<w:tcBorders><w:bottom w:val="single"/)
+  const cells = xml.match(/<w:tc>.*?<\/w:tc>/g) ?? []
+  expect(cells).toHaveLength(50)
+  for (const cell of cells) {
+    expect(cell).toContain('<w:jc w:val="center"/>')
+    expect(cell).toContain('<w:vAlign w:val="center"/>')
+  }
 })
 
 test('编辑、收藏、检索、图表导出、完整清洗与刷新恢复', async ({ page }, info) => {

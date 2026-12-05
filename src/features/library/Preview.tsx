@@ -21,7 +21,11 @@ use([LineChart, BarChart, ScatterChart, GridComponent, TitleComponent, TooltipCo
 const types = { line: '折线图', bar: '柱状图', scatter: '散点图', table: '三线表' } as const
 type OutputType = keyof typeof types
 type Indicator = { index: number; label: string }
-type ChartForm = { token: string; layout: ChartLayout; type: OutputType; x: string; y: string; labelColumn: string; row: string; tableColumns?: number[] }
+type ChartForm = {
+  token: string; layout: ChartLayout; type: OutputType; x: string; y: string; labelColumn: string; row: string
+  tableColumns?: number[]
+  tableRows?: number[]
+}
 type GeneratedOutput =
   | { key: string; kind: 'chart'; config: ChartConfig; data: ChartData }
   | { key: string; kind: 'table'; data: PaperTable }
@@ -36,6 +40,7 @@ export function Preview({ item, session }: { item: Dataset; session: TableSessio
   const [busy, setBusy] = useState(false)
   const [exporting, setExporting] = useState(false)
   const node = useRef<HTMLDivElement>(null)
+  const rowPicker = useRef<HTMLDetailsElement>(null)
   const chart = useRef<ReturnType<typeof init> | null>(null)
   const config = item.chart?.path === selectedFileId && item.chart.sheet === session.sheet && item.chart.header === session.header ? item.chart : undefined
   const columns = session.data?.columns ?? []
@@ -61,13 +66,21 @@ export function Preview({ item, session }: { item: Dataset; session: TableSessio
 
   const tableMode = form.type === 'table'
   const tableColumns = form.tableColumns ?? columns.map(column => column.id)
+  const checkedRows = new Set(form.tableRows ?? (selectedIndicator ? [selectedIndicator.index] : []))
+  const tableIndicators = availableIndicators?.rows?.filter(row => checkedRows.has(row.index)) ?? []
   const periodSelection = labelColumn !== undefined && selectedIndicator
     ? { layout: 'period-columns' as const, labelColumn, row: selectedIndicator.index, rowLabel: selectedIndicator.label } : undefined
   let chartRequest: ChartConfig | undefined
   let tableRequest: PaperTableSelection | undefined
   if (form.type === 'table') {
-    tableRequest = form.layout === 'period-columns' ? periodSelection :
-      tableColumns.length && session.data?.rowCount ? { layout: 'columns', columns: tableColumns } : undefined
+    if (form.layout === 'period-columns') {
+      if (labelColumn !== undefined && tableIndicators.length) {
+        tableRequest = { layout: 'period-columns', labelColumn, indicators: tableIndicators.map(({ index, label }) =>
+          ({ row: index, rowLabel: label })) }
+      }
+    } else if (tableColumns.length && session.data?.rowCount) {
+      tableRequest = { layout: 'columns', columns: tableColumns }
+    }
   } else {
     const base = { path: selectedFileId, sheet: session.sheet, header: session.header, type: form.type }
     if (form.layout === 'period-columns') {
@@ -108,6 +121,7 @@ export function Preview({ item, session }: { item: Dataset; session: TableSessio
     setGenerated(undefined)
     try {
       if (tableRequest) {
+        if (rowPicker.current) rowPicker.current.open = false
         const data = await session.call('paperTable', tableRequest)
         setGenerated({ key: outputKey, kind: 'table', data })
       } else if (chartRequest) {
@@ -143,7 +157,8 @@ export function Preview({ item, session }: { item: Dataset; session: TableSessio
   }
 
   const available = file && supported(file.name)
-  let seriesHint = tableMode ? '选择指标后生成三线表。' : '选择指标后生成图表。'
+  const indicatorLabel = (row: Indicator) => `${row.label}（第 ${session.header + 2 + row.index} 行）`
+  let seriesHint = tableMode ? '勾选要纳入三线表的指标。' : '选择指标后生成图表。'
   if (!periods.length) seriesHint = '请将表头行设为包含年份、季度、月份或日期的行。'
   else if (!labels.length) seriesHint = '表头中需要一列用于标记指标名称。'
   else if (!availableIndicators) seriesHint = '正在读取指标…'
@@ -173,17 +188,27 @@ export function Preview({ item, session }: { item: Dataset; session: TableSessio
         <div className="chart-controls">
           {form.layout === 'period-columns' ? <>
             <label className="inline-field">名称列<select disabled={labelColumn === undefined} value={labelColumn ?? ''} onChange={event =>
-              setDraft({ ...form, labelColumn: event.target.value, row: '' })}>
+              setDraft({ ...form, labelColumn: event.target.value, row: '', tableRows: undefined })}>
               {labelColumn === undefined && <option value="">选择列</option>}
               {labels.map(column => <option key={column.id} value={column.id}>{column.label}</option>)}
             </select></label>
-            <label className="inline-field">指标<select disabled={!availableIndicators?.rows?.length} value={selectedIndicator?.index ?? ''} onChange={event =>
+            {tableMode ? <details className="paper-columns paper-indicators" ref={rowPicker}>
+              <summary>指标（已选 {tableIndicators.length} 项）</summary>
+              <div className="paper-column-list" role="group" aria-label="选择要导出的指标">
+                {availableIndicators?.rows?.map(row => <label key={row.index}>
+                  <input type="checkbox" checked={checkedRows.has(row.index)} onChange={event => {
+                    const next = new Set(checkedRows)
+                    if (event.target.checked) next.add(row.index)
+                    else next.delete(row.index)
+                    setDraft({ ...form, tableRows: [...next] })
+                  }} />{indicatorLabel(row)}
+                </label>)}
+              </div>
+            </details> : <label className="inline-field">指标<select disabled={!availableIndicators?.rows?.length} value={selectedIndicator?.index ?? ''} onChange={event =>
               setDraft({ ...form, row: event.target.value })}>
               <option value="">选择指标</option>
-              {availableIndicators?.rows?.map(row => <option key={row.index} value={row.index}>
-                {row.label}（第 {session.header + 2 + row.index} 行）
-              </option>)}
-            </select></label>
+              {availableIndicators?.rows?.map(row => <option key={row.index} value={row.index}>{indicatorLabel(row)}</option>)}
+            </select></label>}
           </> : tableMode ? <details className="paper-columns">
             <summary>导出字段（{tableColumns.length} / {columns.length}）</summary>
             <div className="paper-column-list">{columns.map(column => <label key={column.id}>
@@ -201,6 +226,8 @@ export function Preview({ item, session }: { item: Dataset; session: TableSessio
         </div>
         {form.layout === 'period-columns' && periods.length > 0 &&
           <small className="muted">{tableMode ? '表格按时间顺序列出' : 'X 轴取表头中的'} {periods.length} 个期间。</small>}
+        {form.layout === 'columns' && periods.length >= 2 && labels.length > 0 &&
+          <small className="muted">已识别到横排期间。{tableMode ? '按时间整理指标' : '绘制指标的时间走势'}时，可切换到「表头期间（指标按行）」。</small>}
         {availableIndicators?.error && <p className="form-error" role="alert">{availableIndicators.error}</p>}
         {error?.key === outputKey && <p className="form-error" role="alert">{error.message}</p>}
         {chartResult && <div className="chart-result">

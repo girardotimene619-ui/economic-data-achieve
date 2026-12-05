@@ -1,9 +1,9 @@
-import { periodChart, type IndicatorSelection } from './chart'
-import { isMissing, type Cell, type Column, type Table } from './table'
+import { periodColumns, periodIndicatorValues, type IndicatorSelection } from './chart'
+import { isMissing, uniqueColumnLabel, type Cell, type Column, type Table } from './table'
 
 export type PaperTableSelection =
   | { layout: 'columns'; columns: number[] }
-  | ({ layout: 'period-columns' } & IndicatorSelection)
+  | { layout: 'period-columns'; labelColumn: number; indicators: Omit<IndicatorSelection, 'labelColumn'>[] }
 
 export interface PaperTable extends Table {
   rowCount: number
@@ -12,15 +12,20 @@ export interface PaperTable extends Table {
 export const paperPreviewRows = 20
 
 export const paperCellText = (value: Cell | undefined) => isMissing(value) ? '—' : String(value)
-export const paperNumberColumn = (column: Column) => column.type === 'integer' || column.type === 'number'
-
 export function makePaperTable(table: Table, selection: PaperTableSelection, limit = Infinity): PaperTable {
   if (selection.layout === 'period-columns') {
-    const series = periodChart(table, selection)
+    const { labelColumn, indicators } = selection
+    if (!indicators.length) throw new Error('请选择至少一项指标。')
+    if (indicators.length > 62) throw new Error('除期间列外，Word 三线表最多支持 62 项指标。')
+    const periods = periodColumns(table.columns)
+    const series = indicators.map(indicator => periodIndicatorValues(table, periods, { ...indicator, labelColumn }))
+    const names = new Set(['期间'])
+    const columns: Column[] = [{ id: 0, label: '期间', type: 'text' }]
+    indicators.forEach(({ rowLabel }, index) => columns.push({ id: index + 1, label: uniqueColumnLabel(rowLabel, names), type: 'number' }))
     return {
-      columns: [{ id: 0, label: series.xLabel, type: 'text' }, { id: 1, label: series.yLabel, type: 'number' }],
-      rows: series.categories.slice(0, limit).map((period, index) => [period, series.values[index]]),
-      rowCount: series.categories.length,
+      columns,
+      rows: periods.slice(0, limit).map((period, index) => [period.label, ...series.map(values => values[index])]),
+      rowCount: periods.length,
     }
   }
   const ids = new Set(selection.columns)
