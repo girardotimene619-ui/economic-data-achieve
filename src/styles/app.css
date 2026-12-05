@@ -283,6 +283,15 @@ textarea { min-height: 72px; resize: vertical; }
 .column-scope input { min-height: 16px; }
 .rule-line { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 4px; }
 .filter-line { grid-template-columns: minmax(45px, 1fr) minmax(49px, .8fr) minmax(30px, .7fr) auto; }
+.structure-box { grid-column: 1 / -1; }
+.structure-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.structure-box .stack { gap: 3px; }
+.structure-labels > .structure-position { display: flex; margin: 4px 0; gap: 8px; }
+.structure-position input { width: 64px; }
+.structure-labels > .structure-rename { display: grid; grid-template-columns: minmax(74px, 1fr) minmax(50px, .8fr) minmax(64px, 1.5fr) auto;
+  gap: 4px; padding: 0; margin: 4px 0; align-items: center; justify-items: stretch; }
+.structure-rename > :is(input, select) { width: 100%; }
+.field-feedback { margin-top: 5px; font-size: 12px; }
 .processing-order { color: var(--muted); font-size: 11px; padding: 8px 0; }
 .comparison { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 5px; padding: 8px 5px; border: 1px solid var(--border); border-radius: 11px; min-width: 0; }
 .comparison section { min-width: 0; }

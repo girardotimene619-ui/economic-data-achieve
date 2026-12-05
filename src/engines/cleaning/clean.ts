@@ -1,25 +1,27 @@
 import { asDate, asNumber, isMissing, type Cell, type CellType, type Table } from '../../services/tabular/table'
+import { fieldLabel, fieldRef, transpose, type CleaningColumn, type CleaningTable, type FieldRef, type Structure } from './structure'
 
 export type Conversion = 'text' | 'integer' | 'number' | 'date'
 export const operators = {
   eq: '等于', ne: '不等于', gt: '大于', ge: '大于等于', lt: '小于', le: '小于等于', contains: '包含',
 }
 export type Operator = keyof typeof operators
-export interface FilterRule { column: number; operator: Operator; value: string }
+export interface FilterRule { column: FieldRef; operator: Operator; value: string }
 export interface RowSelection {
   mode: 'include' | 'exclude'
   indices: number[]
 }
 export interface Rules {
-  columns: number[]
+  columns: FieldRef[] | 'all'
   rows?: RowSelection
-  missing: { mode: 'keep' | 'fill' | 'remove'; columns: number[]; value: string }
-  duplicates: { enabled: boolean; columns: number[] }
-  conversions: { column: number; type: Conversion }[]
+  structure?: Structure
+  missing: { mode: 'keep' | 'fill' | 'remove'; columns: FieldRef[]; value: string }
+  duplicates: { enabled: boolean; columns: FieldRef[] }
+  conversions: { column: FieldRef; type: Conversion }[]
   filters: FilterRule[]
 }
 
-export const processingOrder = ['解析与表头确认', '手动选行', '缺失值处理', '类型转换', '去重', '条件筛选', '输出字段投影']
+export const processingOrder = ['解析与表头确认', '手动选行', '表结构转换', '缺失值处理', '类型转换', '去重', '条件筛选', '输出字段投影']
 export const defaultRules = (columns: number[]): Rules => ({
   columns, missing: { mode: 'keep', columns: [], value: '' }, duplicates: { enabled: false, columns: [] }, conversions: [], filters: [],
 })
@@ -61,38 +63,70 @@ function comparator(rule: FilterRule, type: CellType, label: string) {
   }
 }
 
-export function clean(table: Table, rules: Rules, header = 0, retain = Infinity) {
-  const all = table.columns.map(column => column.id)
-  const byId = new Map(table.columns.map((column, index) => [column.id, { ...column, index }]))
-  const position = (id: number) => {
-    const field = byId.get(id)
-    if (!field) throw new Error('规则引用了无效字段。')
-    return field.index
-  }
-  if (!rules.columns.length) throw new Error('请至少勾选一个输出字段。')
-  if (rules.missing.mode === 'fill' && isMissing(rules.missing.value)) throw new Error('请填写非空的缺失值替代内容。')
+export interface PreparedCleaning {
+  table: CleaningTable
+  originalRows?: number[]
+  unselected: number
+  header: number
+  transformed: boolean
+}
+
+export function prepareCleaning(table: Table, rules: Pick<Rules, 'rows' | 'structure'>, header = 0, rawHeader?: Cell[]): PreparedCleaning {
   const rowIndices = new Set(rules.rows?.indices)
   if (rules.rows?.indices.some(index => !Number.isSafeInteger(index) || index < 0 || index >= table.rows.length)) {
     throw new Error('行筛选引用了当前工作表中不存在的行。')
   }
   const includeRows = rules.rows?.mode === 'include'
-  const output = rules.columns.map(position)
-  const missing = (rules.missing.columns.length ? rules.missing.columns : all).map(position)
-  const dedupe = (rules.duplicates.columns.length ? rules.duplicates.columns : all).map(position)
+  if (!rules.rows && !rules.structure) return { table, unselected: 0, header, transformed: false }
+  const indices: number[] = []
+  for (let index = 0; index < table.rows.length; index++) {
+    if (rowIndices.has(index) === includeRows) indices.push(index)
+  }
+  const unselected = table.rows.length - indices.length
+  if (rules.structure) {
+    return { table: transpose(table, rules.structure, header, indices, rawHeader), unselected, header, transformed: true }
+  }
+  return { table: { ...table, rows: indices.map(index => table.rows[index]) }, originalRows: indices, unselected, header, transformed: false }
+}
+
+function invalidRuleFields(rules: Rules, fields: CleaningColumn[]) {
+  const allowed = new Set(fields.map(fieldRef))
+  const groups: [string, FieldRef[]][] = [
+    ['输出字段', rules.columns === 'all' ? [] : rules.columns],
+    ['缺失值处理', rules.missing.mode === 'keep' ? [] : rules.missing.columns],
+    ['重复行处理', rules.duplicates.enabled ? rules.duplicates.columns : []],
+    ['数据类型转换', rules.conversions.map(rule => rule.column)],
+    ['筛选条件', rules.filters.map(rule => rule.column)],
+  ]
+  return groups.flatMap(([name, refs]) => {
+    const invalid = [...new Set(refs.filter(ref => !allowed.has(ref)))]
+    return invalid.length ? [name + '（' + invalid.map(fieldLabel).join('、') + '）'] : []
+  })
+}
+
+export function cleanPrepared(prepared: PreparedCleaning, rules: Rules, retain = Infinity) {
+  const { table, originalRows, unselected, header, transformed } = prepared
+  const invalid = invalidRuleFields(rules, table.columns)
+  if (invalid.length) throw new Error('以下规则引用了失效字段，请重新配置：' + invalid.join('、') + '。')
+  const all = table.columns.map(fieldRef)
+  const positions = new Map(table.columns.map((column, index) => [fieldRef(column), index]))
+  const position = (id: FieldRef) => positions.get(id)!
+  if (rules.missing.mode === 'fill' && isMissing(rules.missing.value)) throw new Error('请填写非空的缺失值替代内容。')
+  const output = (rules.columns === 'all' ? all : rules.columns).map(position)
+  if (!output.length) throw new Error('请至少勾选一个输出字段。')
+  const scope = (ids: FieldRef[]) => (ids.length ? ids : all).map(position)
+  const missing = rules.missing.mode === 'keep' ? [] : scope(rules.missing.columns)
+  const dedupe = rules.duplicates.enabled ? scope(rules.duplicates.columns) : []
   const conversions = new Map(rules.conversions.map(rule => [position(rule.column), rule.type]))
   const filters = rules.filters.map(rule => {
     const index = position(rule.column)
     return { index, match: comparator(rule, conversions.get(index) ?? table.columns[index].type, table.columns[index].label) }
   })
-  const stats = { unselected: 0, filled: 0, missingRemoved: 0, converted: 0, duplicateRemoved: 0, filtered: 0 }
+  const stats = { unselected, filled: 0, missingRemoved: 0, converted: 0, duplicateRemoved: 0, filtered: 0 }
   const seen = new Set<string>()
   const rows: Cell[][] = []
   let rowCount = 0
   for (const [index, input] of table.rows.entries()) {
-    if (rowIndices.has(index) !== includeRows) {
-      stats.unselected++
-      continue
-    }
     if (rules.missing.mode === 'remove' && missing.some(column => isMissing(input[column]))) {
       stats.missingRemoved++
       continue
@@ -109,7 +143,8 @@ export function clean(table: Table, rules: Rules, header = 0, retain = Infinity)
         row[column] = convert(before, type)
         if (before !== row[column]) stats.converted++
       } catch {
-        throw new Error(`第 ${index + header + 2} 行的「${table.columns[column].label}」无法转换为目标类型。`)
+        const row = transformed ? '转换后第 ' + (index + 2) + ' 行' : '第 ' + ((originalRows?.[index] ?? index) + header + 2) + ' 行'
+        throw new Error(row + '的「' + table.columns[column].label + '」无法转换为目标类型。')
       }
     }
     if (rules.duplicates.enabled) {
@@ -129,4 +164,8 @@ export function clean(table: Table, rules: Rules, header = 0, retain = Infinity)
   }
   const columns = output.map(index => ({ ...table.columns[index], type: conversions.get(index) ?? table.columns[index].type }))
   return { table: { columns, rows }, rowCount, stats }
+}
+
+export function clean(table: Table, rules: Rules, header = 0, retain = Infinity, rawHeader?: Cell[]) {
+  return cleanPrepared(prepareCleaning(table, rules, header, rawHeader), rules, retain)
 }

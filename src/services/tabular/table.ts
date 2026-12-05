@@ -11,6 +11,7 @@ export interface Column {
   id: number
   label: string
   heading?: string
+  serializedHeading?: Cell
   type: CellType
 }
 export interface Table {
@@ -54,7 +55,7 @@ export function asDate(value: Cell | undefined) {
   return date.toISOString().slice(0, 10)
 }
 
-function infer(rows: Cell[][], column: number): CellType {
+export function inferColumnType(rows: Cell[][], column: number): CellType {
   let type: CellType = 'empty'
   for (const row of rows) {
     const value = row[column]
@@ -130,7 +131,7 @@ export function makeTable(sheet: Sheet, header: number): Table {
   const columns = Array.from({ length: sheet.width }, (_, id) => {
     const title = isMissing(rawHeader[id]) ? '列 ' + (id + 1) : String(rawHeader[id]).trim()
     const label = uniqueColumnLabel(title, used)
-    return { id, label, ...(label !== title ? { heading: title } : {}), type: infer(rows, id) }
+    return { id, label, ...(label !== title ? { heading: title } : {}), type: inferColumnType(rows, id) }
   })
   return { columns, rows }
 }
@@ -141,7 +142,7 @@ export function summarize(table: Table, headerRows: number): TablePreview {
 }
 
 export function serialize(table: Table, format: 'csv' | 'xlsx', sheetName: string, bom: boolean, dateColumns: number[] = []): Blob {
-  const data = [table.columns.map(column => column.label), ...table.rows]
+  const data = [table.columns.map(column => column.serializedHeading ?? column.label), ...table.rows]
   if (format === 'csv') return new Blob([bom ? '\uFEFF' : '', Papa.unparse(data)], { type: 'text/csv;charset=utf-8' })
   const book = utils.book_new()
   const dates = new Set(dateColumns)
