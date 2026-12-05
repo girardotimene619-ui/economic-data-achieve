@@ -74,7 +74,32 @@ export function response(data: Data, token: Token) {
   return item
 }
 
-interface DesignColumn { name: string; at: (row: number) => number; factor: boolean }
+interface DesignComponent { source: string; level?: number }
+interface DesignColumn { name: string; at: (row: number) => number; factor: boolean; parts: DesignComponent[] }
+
+export interface MarginalDesign {
+  variables: Map<string, { read: Term['read']; levels?: number[]; base?: number }>
+  columns: DesignComponent[][]
+  interactions: string[][]
+}
+
+export function marginalDesign(terms: Term[][], columns: DesignColumn[], sample: number[]): MarginalDesign | undefined {
+  const variables: MarginalDesign['variables'] = new Map()
+  for (const term of terms.flat()) {
+    if (term.name !== term.source) return undefined
+    const existing = variables.get(term.source)
+    if (existing) {
+      if (Boolean(existing.levels) !== (term.kind === 'factor')) return undefined
+      continue
+    }
+    if (term.kind === 'continuous') variables.set(term.source, { read: term.read })
+    else {
+      const levels = [...new Set(sample.map(row => numeric(term.read(row))!))].sort((a, b) => a - b)
+      variables.set(term.source, { read: term.read, levels, base: term.base ?? levels[0] })
+    }
+  }
+  return { variables, columns: columns.map(col => col.parts), interactions: terms.map(parts => parts.map(term => term.source)) }
+}
 export function modelColumns(terms: Term[][], sample: number[], intercept = true) {
   const expanded = new Map<string, DesignColumn[]>()
   const read = (term: Term) => {
@@ -82,14 +107,14 @@ export function modelColumns(terms: Term[][], sample: number[], intercept = true
     const cached = expanded.get(key)
     if (cached) return cached
     let columns: DesignColumn[]
-    if (term.kind === 'continuous') columns = [{ name: term.name, at: row => numeric(term.read(row))!, factor: false }]
+    if (term.kind === 'continuous') columns = [{ name: term.name, at: row => numeric(term.read(row))!, factor: false, parts: [{ source: term.source }] }]
     else {
       if (!intercept) throw new Error('分类变量与 noconstant 同用的基准规则暂未支持。')
       const values = [...new Set(sample.map(row => numeric(term.read(row))!))].sort((a, b) => a - b)
       if (values.some(value => !Number.isSafeInteger(value) || value < 0)) throw new Error('因子变量需要非负整数编码。')
       const base = term.base ?? values[0]
       if (!values.includes(base)) throw new Error('估计样本中没有指定的因子基准级：' + base + '.' + term.name)
-      columns = values.filter(value => value !== base).map(value => ({ name: value + '.' + term.name, at: row => Number(term.read(row) === value), factor: true }))
+      columns = values.filter(value => value !== base).map(value => ({ name: value + '.' + term.name, at: row => Number(term.read(row) === value), factor: true, parts: [{ source: term.source, level: value }] }))
     }
     expanded.set(key, columns)
     return columns
@@ -101,9 +126,9 @@ export function modelColumns(terms: Term[][], sample: number[], intercept = true
         ? items.map(column => ({ ...column, name: 'c.' + column.name })) : items
     })
     return groups.reduce<DesignColumn[]>((left, right, index) => index === 0 ? right :
-      left.flatMap(a => right.map(b => ({ name: a.name + '#' + b.name, at: row => a.at(row) * b.at(row), factor: a.factor || b.factor }))), [])
+      left.flatMap(a => right.map(b => ({ name: a.name + '#' + b.name, at: row => a.at(row) * b.at(row), factor: a.factor || b.factor, parts: [...a.parts, ...b.parts] }))), [])
   })
-  if (intercept) columns.push({ name: '_cons', at: () => 1, factor: false })
+  if (intercept) columns.push({ name: '_cons', at: () => 1, factor: false, parts: [] })
   if (!columns.length) throw new Error('模型没有可估计的回归项。')
   if (columns.length > 512) throw new Error('设计矩阵超过 512 列。请缩小模型。')
   return columns

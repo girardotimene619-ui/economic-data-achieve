@@ -1,4 +1,5 @@
 import { varlist, numeric } from './dataset'
+import { firstStage } from './ivFirstStage'
 import { decompose, gramInverse, Matrix } from './linearAlgebra'
 import type { Model } from './models'
 import { modelLikelihood } from './returned'
@@ -7,6 +8,7 @@ import { allowOptions, type Command, type Token } from './syntax'
 
 export function diagnostic(model: Model, name: string, command: Command, args: Token[]): Result {
   const noArguments = () => { if (args.length) throw new Error('estat ' + name + ' 不接受变量列表。') }
+  if (name === 'firststage') { noArguments(); return firstStage(model, command) }
   if (name === 'ic') {
     allowOptions(command)
     noArguments()

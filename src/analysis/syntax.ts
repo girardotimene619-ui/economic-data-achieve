@@ -11,7 +11,7 @@ const commands = new Set([
   'sort', 'gsort', 'reshape', 'destring', 'tostring', 'encode', 'decode', 'misstable', 'summarize', 'tabstat',
   'tabulate', 'correlate', 'pwcorr', 'ttest', 'regress', 'estat', 'predict', 'test', 'lincom',
   'logit', 'probit', 'margins', 'xtreg', 'xtset', 'tsset', 'areg', 'ivregress', 'estimates', 'set', 'local', 'global',
-  'preserve', 'restore', 'collapse', 'duplicates', 'assert', 'newey', 'ranksum', 'anova', 'xtsum', 'xttest0', 'hausman', 'return', 'ereturn', 'display', 'format', 'label', 'order', 'isid', 'recode', 'save', 'use', 'merge', 'append', 'scalar', 'matrix',
+  'preserve', 'restore', 'collapse', 'duplicates', 'assert', 'newey', 'ranksum', 'anova', 'oneway', 'xtsum', 'xttest0', 'hausman', 'return', 'ereturn', 'display', 'format', 'label', 'order', 'isid', 'recode', 'save', 'use', 'merge', 'append', 'scalar', 'matrix',
 ])
 export const commandNames = [...commands]
 export const isName = (name: string) => /^[a-zA-Z_][a-zA-Z_0-9]{0,31}$/.test(name)

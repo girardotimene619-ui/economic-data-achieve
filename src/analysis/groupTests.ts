@@ -1,6 +1,6 @@
 import { compare, isString, numeric, variable, type Data, type Value } from './dataset'
 import { fit } from './models'
-import { fTail, moments, pValue, type Result } from './results'
+import { chisqTail, fTail, moments, pValue, renderNumber, type Result } from './results'
 import { allowOptions, Cursor, type Command } from './syntax'
 
 function observations(data: Data, outcome: number, group: number, sample: number[]) {
@@ -91,4 +91,59 @@ export function anova(data: Data, command: Command, sample: number[]) {
       ['Residual', within, df2, within / df2, '', ''], ['Total', between + within, n - 1, (between + within) / (n - 1), '', '']],
     numeric: { n, df1, df2, between, within, statistic, p } }
   return { model, result }
+}
+
+export function oneway(data: Data, command: Command, sample: number[]): Result[] {
+  allowOptions(command, ['tabulate', 'missing', 'nolabel', 'noanova'])
+  const args = new Cursor(command.arguments)
+  const outcome = variable(data, args.name())
+  const factor = variable(data, args.name())
+  args.done()
+  if (isString(data.variables[outcome]) || isString(data.variables[factor])) throw new Error('oneway 需要数值响应与分组变量。')
+  const includeMissing = command.options.has('missing')
+  const groups = new Map<Value, number[]>()
+  const all: number[] = []
+  for (const i of sample) {
+    const value = numeric(data.rows[i][outcome]), key = data.rows[i][factor]
+    if (value === null || key === null && !includeMissing) continue
+    all.push(value)
+    const group = groups.get(key) ?? []
+    group.push(value)
+    groups.set(key, group)
+  }
+  const dfm = groups.size - 1, dfr = all.length - groups.size
+  if (dfm < 1 || dfr < 1) throw new Error('oneway 至少需要两个非空组及正的残差自由度。')
+  const total = moments(all)
+  const summaries = [...groups.keys()].sort(compare).map(key => ({ key, ...moments(groups.get(key)!) }))
+  const mss = summaries.reduce((sum, group) => sum + group.n * (group.mean! - total.mean!) ** 2, 0)
+  const rss = summaries.reduce((sum, group) => sum + (group.n - 1) * (group.variance ?? 0), 0)
+  const ms = rss / dfr
+  const F = ms > 0 ? (mss / dfm) / ms : null
+  const p = F === null ? null : fTail(F, dfm, dfr)
+  let chi2bart: number | null = null
+  if (summaries.every(group => group.variance !== null && group.variance > 0)) {
+    const correction = 1 + (summaries.reduce((sum, m) => sum + 1 / (m.n - 1), 0) - 1 / dfr) / (3 * dfm)
+    chi2bart = Math.max(0, (dfr * Math.log(ms) - summaries.reduce((sum, m) => sum + (m.n - 1) * Math.log(m.variance!), 0)) / correction)
+  }
+  const pBartlett = chi2bart === null ? null : chisqTail(chi2bart, dfm)
+  const values = [[mss, dfm, mss / dfm, F, p], [rss, dfr, ms, null, null],
+    [mss + rss, all.length - 1, (mss + rss) / (all.length - 1), null, null]]
+  const results: Result[] = []
+  if (command.options.has('tabulate')) {
+    const label = (key: Value) => command.options.has('nolabel') ? key : data.variables[factor].labels?.[String(key)] ?? key
+    results.push({ title: 'Summary of ' + (data.variables[outcome].label || data.variables[outcome].name),
+      headers: [data.variables[factor].label || data.variables[factor].name, 'Mean', 'Std. dev.', 'Freq.'],
+      rows: summaries.map(group => [label(group.key), group.mean, group.variance === null ? null : Math.sqrt(group.variance), group.n])
+        .concat([['Total', total.mean, Math.sqrt(total.variance!), total.n]]) })
+  }
+  const stats = { N: all.length, F, df_m: dfm, df_r: dfr, mss, rss, chi2bart, df_bart: dfm }
+  results.push({
+    title: 'One-way analysis of variance',
+    ...(!command.options.has('noanova') ? { headers: ['Source', 'SS', 'df', 'MS', 'F', 'Prob > F'],
+      rows: values.map((row, i) => [['Between groups', 'Within groups', 'Total'][i], ...row]) } : {}),
+    lines: command.options.has('noanova') ? [] : [chi2bart === null ? '至少一个组的样本方差不可用，无法计算 Bartlett 检验。' :
+      'Bartlett equal-variances test: chi2(' + dfm + ') = ' + renderNumber(chi2bart) + ' · Prob > chi2 = ' + renderNumber(pBartlett)],
+    numeric: { ...stats, p, pBartlett }, returned: stats, matrices: { ANOVA: values },
+  })
+  return results
 }

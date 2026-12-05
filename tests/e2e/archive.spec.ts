@@ -1060,3 +1060,36 @@ test('历史序号准确定位重复命令、错误命令和跨批次结果', as
   await page.getByRole('button', { name: '复制第 2 条命令' }).click()
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('assert 0')
 })
+
+test('工作簿在生产 Worker 中执行 RE 聚类、IV 后估计、交互边际效应和 oneway', async ({ page }) => {
+  await openFixture(page)
+  const bytes = [...await readFile('tests/stata/fixtures/indonesia-bop-2015-2024.xlsx')]
+  await page.evaluate(data => window.fixture.put('审计.xlsx', data), bytes)
+  await page.getByRole('button', { name: '选择本地文件夹' }).click()
+  await page.getByRole('button', { name: '审计.xlsx', exact: true }).click()
+  await page.getByRole('button', { name: '数据分析', exact: true }).click()
+  const editor = page.getByRole('textbox', { name: 'Stata 命令' })
+  await expect(editor).toBeEnabled()
+  await editor.fill([
+    'generate byte panel = floor((v1-2015)/2)+1',
+    'xtset panel v1',
+    'xtreg v2 v3 v6, re vce(cluster panel)',
+    'estimates store re_cluster',
+    'ivregress 2sls v2 v6 (v3 = v1)',
+    'estat firststage',
+    'predict double iv_error, residuals',
+    'generate byte group3 = floor((v1-2015)/4)+1',
+    'regress v2 i.group3##c.v3',
+    'margins, dydx(group3 v3)',
+    'oneway v2 group3, tabulate',
+  ].join('\n'))
+  await editor.press('F5')
+  const log = page.getByRole('log', { name: '分析结果' })
+  await expect(log.getByText('Number of clusters = 5 (panel)', { exact: true })).toBeVisible()
+  await expect(log.getByRole('heading', { name: 'First-stage regression summary statistics' })).toBeVisible()
+  await expect(page.getByRole('cell', { name: 'iv_error', exact: true })).toBeVisible()
+  await expect(log.getByRole('heading', { name: 'Average marginal effects' })).toBeVisible()
+  await expect(log.getByRole('heading', { name: 'One-way analysis of variance' })).toBeVisible()
+  await expect(log.getByText(/Bartlett equal-variances test/)).toBeVisible()
+  await expect(page.locator('[data-status="done"]')).toBeVisible()
+})

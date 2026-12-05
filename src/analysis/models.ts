@@ -1,5 +1,5 @@
 import { numeric, variable, type Data } from './dataset'
-import { complete, designTerms, modelColumns, response } from './design'
+import { complete, designTerms, marginalDesign, modelColumns, response, type MarginalDesign } from './design'
 import { expression } from './expression'
 import { Cursor, allowOptions, type Command } from './syntax'
 import { Matrix, decompose, gramInverse, independentColumns, inverse, sandwich } from './linearAlgebra'
@@ -32,7 +32,15 @@ export interface Model {
   level: number
   robust: boolean
   clusters?: number
-  vce?: 'hc2' | 'hc3'
+  vce?: 'hc2' | 'hc3' | 'robust' | 'cluster' | 'conventional'
+  clusterVariable?: string
+  marginal?: MarginalDesign
+  firstStage?: {
+    instruments: Matrix
+    excluded: number[]
+    endogenous: number
+    clusters?: (string | number)[]
+  }
   sample: number[]
   fitted: (row: number) => number | null
   observed: (row: number) => number | null
@@ -115,7 +123,7 @@ export function modelResult(model: Model): Result {
     'Number of obs = ' + n,
     ...(modelDf ? [testLabel + ' = ' + renderNumber(statistic), 'Prob > ' + (linear ? 'F' : 'chi2') + ' = ' + renderNumber(displayP(p, statistic ?? NaN))] : []),
     ...(model.ll === undefined ? [] : ['Log likelihood = ' + renderNumber(model.ll)]),
-    ...(clusters === undefined ? [] : ['Number of clusters = ' + clusters]),
+    ...(clusters === undefined ? [] : ['Number of clusters = ' + clusters + (model.clusterVariable ? ' (' + model.clusterVariable + ')' : '')]),
     ...(r2 === undefined ? [] : [(linear || method === 'ivregress' ? 'R-squared' : 'Pseudo R2') + ' = ' + renderNumber(r2)]),
     ...(adjR2 === undefined || method === 'ivregress' ? [] : ['Adj R-squared = ' + renderNumber(adjR2)]),
     ...(rmse === undefined ? [] : ['Root MSE = ' + renderNumber(rmse)]),
@@ -303,6 +311,7 @@ export function fit(data: Data, command: Command, selected: number[]): Model {
   let statistic: number | null = null
   let p: number | null = null
   let errors: number[] = []
+  let firstStage: Model['firstStage']
   const modelDf = k - Number(intercept)
   if (binary) {
     decompose(x)
@@ -320,6 +329,12 @@ export function fit(data: Data, command: Command, selected: number[]): Model {
       const instrumentColumns = modelColumns(instruments, sample, intercept)
       const z = new Matrix(sample.map(row => instrumentColumns.map(column => column.at(row))))
       estimatingX = z.mmul(decompose(z, '工具变量矩阵').solve(x))
+      firstStage = {
+        instruments: z,
+        excluded: instrumentColumns.flatMap((_, i) => i >= exogenous.length && i < instrumentColumns.length - Number(intercept) ? [i] : []),
+        endogenous: endogenous.length,
+        ...(cluster >= 0 ? { clusters: sample.map(row => data.rows[row][cluster] as string | number) } : {}),
+      }
     }
     const svd = decompose(estimatingX)
     const bread = gramInverse(estimatingX, svd)
@@ -385,12 +400,13 @@ export function fit(data: Data, command: Command, selected: number[]): Model {
   const inferred = coefficients.map((coefficient, i) => inference(coefficient, covariance.get(i, i), level, df))
   const designAt = (row: number) => complete(terms, row) ? columns.map(column => column.at(row)) : null
   const sources = [dependent, ...terms.flat(), ...instruments.flat()]
+  const marginal = ['regress', 'logit', 'probit'].includes(command.name) ? marginalDesign(terms, columns, sample) : undefined
   const timeDependent = newey || sources.some(term => term.source !== term.name)
   const dependencies = [...new Set([...sources.map(term => term.source),
     ...(timeDependent ? [data.time?.panel, data.time?.time].filter((name): name is string => !!name) : [])])]
   return {
     method: command.name, outcome: dependent.name, names: columns.map(column => column.name), coefficients,
-    omitted, termOrder: allColumns.map(column => column.name), ll, ll0, designAt, dependencies,
+    omitted, termOrder: allColumns.map(column => column.name), ll, ll0, designAt, dependencies, firstStage, marginal,
     covariance: covariance.to2DArray(), n, df, modelDf, r2, adjR2, rmse, statistic, p, level, robust, clusters, vce: leverage,
     standardErrors: inferred.map(item => item.se), intervals: inferred.map(item => [item.lower, item.upper]), pValues: inferred.map(item => item.p),
     sample, observed, fitted: row => {

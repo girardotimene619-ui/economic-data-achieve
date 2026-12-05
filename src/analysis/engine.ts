@@ -4,7 +4,7 @@ import { diagnostic } from './diagnostics'
 import { formatValue, readFormat } from './displayFormat'
 import { assertNew, dimensions, numeric, sortedData, storeValue, variable, varlist, type Data, type Storage, type Value } from './dataset'
 import { expression, type Obs, type StoredResult } from './expression'
-import { anova } from './groupTests'
+import { anova, oneway } from './groupTests'
 import { matrixExpression, type MatrixLookup } from './matrices'
 import { margins } from './margins'
 import { Matrix, independentColumns, inverse } from './linearAlgebra'
@@ -27,7 +27,7 @@ export interface Entry {
 }
 const regressions = new Set(['regress', 'logit', 'probit', 'ivregress', 'areg', 'xtreg', 'newey'])
 const qualifiers = new Set(['list', 'count', 'misstable', 'summarize', 'tabstat', 'tabulate', 'correlate', 'pwcorr', 'ttest',
-  'generate', 'replace', 'egen', 'drop', 'keep', 'regress', 'ivregress', 'logit', 'probit', 'predict', 'areg', 'xtreg', 'assert', 'collapse', 'duplicates', 'newey', 'xtsum', 'ranksum', 'anova', 'recode'])
+  'generate', 'replace', 'egen', 'drop', 'keep', 'regress', 'ivregress', 'logit', 'probit', 'predict', 'areg', 'xtreg', 'assert', 'collapse', 'duplicates', 'newey', 'xtsum', 'ranksum', 'anova', 'oneway', 'recode'])
 const grouped = new Set(['list', 'count', 'summarize', 'tabstat', 'tabulate', 'correlate', 'pwcorr', 'ttest', 'egen', 'generate', 'replace', 'assert', 'xtsum'])
 const changesObservations = new Set(['sort', 'gsort', 'reshape', 'collapse', 'duplicates', 'tsset', 'xtset', 'isid'])
 const entryError = (error: unknown) => error instanceof Error ? error.message : String(error)
@@ -449,6 +449,11 @@ export class AnalysisEngine {
       this.commitData(data, command)
       return [{ title: 'Assert', lines: ['Assertion is true'] }]
     }
+    if (name === 'oneway') {
+      const output = oneway(data, command, selected)
+      this.setReturned(output.at(-1))
+      return output
+    }
     if (name === 'anova') {
       const estimated = anova(data, command, selected)
       this.model = estimated.model
@@ -625,7 +630,7 @@ export class AnalysisEngine {
       args.done()
       assertNew(data, name)
       const residual = flag === 'residuals' || flag === 'resid'
-      if (residual && model.method !== 'regress') throw new Error('当前只支持线性回归残差。')
+      if (residual && !['regress', 'ivregress'].includes(model.method)) throw new Error('当前只支持 OLS 和 IV 2SLS 的结构方程残差。')
       if (flag === 'stdf' && (model.method !== 'regress' || model.robust || !model.unitWeights || model.rmse === undefined)) {
         throw new Error('当前 predict, stdf 仅支持常规无权 OLS。')
       }

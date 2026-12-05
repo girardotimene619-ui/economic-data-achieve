@@ -34,14 +34,15 @@ export function fitPanel(data: Data, command: Command, selected: number[]): Mode
   const panel = variable(data, panelName)
   if (isString(data.variables[panel])) throw new Error('当前吸收变量需要数值编码。')
   let cluster: number | undefined
+  let clusterVce: 'cluster' | 'robust' | undefined
   const vce = command.options.get('vce')
   if (vce) {
-    if (random) throw new Error('随机效应的 robust/cluster 暂未验证。')
     const variance = new Cursor(vce)
     const mode = variance.name()
     if (mode === 'cluster') cluster = variable(data, variance.name())
     else if (mode === 'robust' && !absorbed) cluster = panel
     else throw new Error('此模型不支持该 vce()。')
+    clusterVce = mode
     variance.done()
   }
   const args = new Cursor(command.arguments)
@@ -134,7 +135,8 @@ export function fitPanel(data: Data, command: Command, selected: number[]): Mode
     }
     clusters = aggregated.size
     if (clusters < 2) throw new Error('聚类稳健方差至少需要两个有效聚类。')
-    df = clusters - 1
+    // RE uses the clustered GLS sandwich but retains asymptotic z/chi-square inference.
+    if (!random) df = clusters - 1
     const correction = clusters / (clusters - 1) * (n - 1) / (absorbed ? residualDf : n - k)
     covariance = sandwich(model.bread, [...aggregated.values()], correction)
   }
@@ -168,6 +170,8 @@ export function fitPanel(data: Data, command: Command, selected: number[]): Mode
     method: command.name, outcome: dependent.name, names: columns.map(col => col.name), coefficients, covariance: covariance.to2DArray(),
     n, df, modelDf, statistic: t, p, level, robust: cluster !== undefined, clusters, omitted, termOrder: allColumns.map(col => col.name),
     randomEffectsLm: lm,
+    ...(random ? { vce: clusterVce ?? 'conventional',
+      ...(cluster === undefined ? {} : { clusterVariable: data.variables[cluster].name }) } : {}),
     designAt: row => complete(terms, row) ? columns.map(col => col.at(row)) : null, r2, adjR2, rmse: absorbed ? Math.sqrt(mse) : undefined,
     standardErrors: inferred.map(item => item.se), intervals: inferred.map(item => [item.lower, item.upper]), pValues: inferred.map(item => item.p),
     fitted: predictions, observed: row => numeric(dependent.read(row)), design: raw, errors: model.residuals, sample, intercept: true, unitWeights: true, data,
