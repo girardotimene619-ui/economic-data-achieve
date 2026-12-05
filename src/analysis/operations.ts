@@ -1,6 +1,6 @@
 import { asNumber } from '../services/tabular/table'
 import { assertNew, compare, isString, numeric, sortedData, sorting, storeValue, stringType, utf8Length, variable, varlist, type Data, type Storage, type Value } from './dataset'
-import { expression, type Obs } from './expression'
+import { expression, type Obs, type StoredResult } from './expression'
 import { moments, quantile, type Result } from './results'
 import { reshape } from './reshape'
 import { allowOptions, Cursor, type Command } from './syntax'
@@ -25,9 +25,9 @@ function assign(data: Data, index: number, name: string, storage: Storage | unde
   return result(replacing ? 'Replace' : 'Generate', name + ' · ' + type + ' · ' + samples.size + ' obs')
 }
 
-export function sampleFor(data: Data, command: Command, all: Obs[]) {
+export function sampleFor(data: Data, command: Command, all: Obs[], stored?: StoredResult) {
   const range = command.range ? new Cursor(command.range) : undefined
-  const condition = command.condition ? expression(data, command.condition) : undefined
+  const condition = command.condition ? expression(data, command.condition, { stored }) : undefined
   let start = 1, end = all.length
   if (range) {
     if (command.by) throw new Error('by 前缀不支持 in。')
@@ -45,7 +45,7 @@ export function sampleFor(data: Data, command: Command, all: Obs[]) {
   return all.filter(item => item.position + 1 >= start && item.position + 1 <= end && (!condition || numeric(condition(item)) !== 0))
 }
 
-function generate(data: Data, command: Command, sample: Obs[]) {
+function generate(data: Data, command: Command, sample: Obs[], stored?: StoredResult) {
   allowOptions(command, [], command.name === 'egen' ? ['by'] : [])
   const args = new Cursor(command.arguments)
   let name = args.name()
@@ -62,7 +62,7 @@ function generate(data: Data, command: Command, sample: Obs[]) {
   if (command.name !== 'egen') {
     const remaining = command.arguments.slice(args.index)
     if (replace && remaining.some(token => /^[LFD]\d*\./.test(token.text))) throw new Error('replace 中的时间序列运算符暂未支持。')
-    const evaluate = expression(data, remaining)
+    const evaluate = expression(data, remaining, { stored, runningSum: true })
     return assign(data, col, replace ? data.variables[col].name : name, storage, new Map(sample.map(obs => [obs.index, evaluate(obs)])))
   }
   const fn = args.name()
@@ -70,7 +70,7 @@ function generate(data: Data, command: Command, sample: Obs[]) {
   args.expect('(')
   const argTokens = command.arguments.slice(args.index, -1)
   if (command.arguments.at(-1)?.text !== ')') throw new Error('egen 函数缺少右括号。')
-  const evaluate = expression(data, argTokens)
+  const evaluate = expression(data, argTokens, { stored })
   const by = command.options.get('by')
   if (by && command.by) throw new Error('egen 不能同时指定 by() 和 by 前缀。')
   const keys = by ? varlist(data, by) : []
@@ -167,12 +167,12 @@ function conversion(data: Data, command: Command, sample: Obs[]) {
   return result(command.name, changes.join(' '))
 }
 
-export function operate(data: Data, command: Command, sample: Obs[]): Result[] {
+export function operate(data: Data, command: Command, sample: Obs[], stored?: StoredResult): Result[] {
   const args = new Cursor(command.arguments)
   switch (command.name) {
     case 'generate':
     case 'replace':
-    case 'egen': return generate(data, command, sample)
+    case 'egen': return generate(data, command, sample, stored)
     case 'reshape': return reshape(data, command)
     case 'rename': {
       allowOptions(command)

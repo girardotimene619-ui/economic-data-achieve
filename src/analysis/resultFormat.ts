@@ -1,4 +1,4 @@
-export type Result = { title: string; lines?: string[]; headers?: string[]; rows?: (string | number | null)[][]; numeric?: unknown }
+export type Result = { title: string; lines?: string[]; headers?: string[]; rows?: (string | number | null)[][]; numeric?: unknown; returned?: Record<string, string | number | null> }
 export function renderNumber(value: string | number | null): string {
   if (typeof value === 'string') return value
   if (value === null || !Number.isFinite(value)) return '.'

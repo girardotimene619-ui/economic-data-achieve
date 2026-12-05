@@ -131,9 +131,10 @@ describe('结构化解析与工作数据', () => {
     const engine = await fixture()
     const invalid = engine.run('merge 1:1 id using other.dta\nregress y x, noheader\nregress y x in 1/2\ngenerate double xcopy = x\nregress y x xcopy\ndrop if x > 0, unknown\nregress y x if x < 0\ngenerate byte too_big = 500')
     expect(invalid.map(entry => entry.error)).toEqual([
-      expect.stringContaining('不支持'), expect.stringContaining('选项'), expect.stringContaining('自由度'), undefined, expect.stringContaining('共线'),
+      expect.stringContaining('不支持'), expect.stringContaining('选项'), expect.stringContaining('自由度'), undefined, undefined,
       expect.stringContaining('选项'), expect.stringContaining('有效观测'), expect.stringContaining('存储范围'),
     ])
+    expect(invalid[4].results?.[0].rows).toContainEqual(['xcopy', '0 (omitted)', '', '', '', '', ''])
     expect(engine.data.variables.at(-1)?.name).toBe('xcopy')
     expect(engine.data.rows).toHaveLength(engine.initial.rows.length)
     results(engine, 'count if x > 2')

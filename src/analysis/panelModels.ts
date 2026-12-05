@@ -1,7 +1,7 @@
 import { isString, numeric, variable, type Data, type Value } from './dataset'
 import { complete, designTerms, modelColumns, response } from './design'
-import { Matrix, decompose, gramInverse } from './linearAlgebra'
-import { confidence, inference, type Model } from './models'
+import { Matrix, decompose, gramInverse, independentColumns, sandwich } from './linearAlgebra'
+import { confidence, inference, wald, type Model } from './models'
 import { chisqTail, fTail, moments } from './results'
 import { allowOptions, Cursor, type Command } from './syntax'
 
@@ -22,7 +22,7 @@ function squaredCorrelation(a: number[], b: number[]) {
 
 export function fitPanel(data: Data, command: Command, selected: number[]): Model {
   const absorbed = command.name === 'areg'
-  allowOptions(command, absorbed ? [] : ['fe', 're'], absorbed ? ['absorb', 'level'] : ['level'])
+  allowOptions(command, absorbed ? [] : ['fe', 're'], absorbed ? ['absorb', 'level', 'vce'] : ['level', 'vce'])
   if (command.options.has('fe') && command.options.has('re')) throw new Error('fe 和 re 不能同时指定。')
   const random = !absorbed && !command.options.has('fe')
   if (command.weight) throw new Error('面板和吸收回归的加权估计暂未支持。')
@@ -33,6 +33,17 @@ export function fitPanel(data: Data, command: Command, selected: number[]): Mode
   cursor.done()
   const panel = variable(data, panelName)
   if (isString(data.variables[panel])) throw new Error('当前吸收变量需要数值编码。')
+  let cluster: number | undefined
+  const vce = command.options.get('vce')
+  if (vce) {
+    if (random) throw new Error('随机效应的 robust/cluster 暂未验证。')
+    const variance = new Cursor(vce)
+    const mode = variance.name()
+    if (mode === 'cluster') cluster = variable(data, variance.name())
+    else if (mode === 'robust' && !absorbed) cluster = panel
+    else throw new Error('此模型不支持该 vce()。')
+    variance.done()
+  }
   const args = new Cursor(command.arguments)
   const dependent = response(data, args.take())
   const terms = designTerms(data, command.arguments.slice(args.index))
@@ -42,7 +53,8 @@ export function fitPanel(data: Data, command: Command, selected: number[]): Mode
   for (const row of selected) {
     const membership = numeric(data.rows[row][panel])
     const value = numeric(dependent.read(row))
-    if (membership === null || value === null || !complete(terms, row)) continue
+    if (membership === null || value === null || !complete(terms, row) ||
+      (cluster !== undefined && (data.rows[row][cluster] === null || data.rows[row][cluster] === ''))) continue
     if (!Number.isSafeInteger(membership) || membership < 0) throw new Error('面板或吸收变量必须是非负整数。')
     const group = groups.get(membership) ?? []
     group.push(y.length)
@@ -52,26 +64,38 @@ export function fitPanel(data: Data, command: Command, selected: number[]): Mode
   }
   const n = sample.length, g = groups.size
   if (g < 2) throw new Error('面板估计至少需要两个有效组。')
-  const columns = modelColumns(terms, sample)
-  const k = columns.length
-  const modelDf = k - 1, residualDf = n - g - modelDf
-  if (residualDf < 1) throw new Error('吸收固定效应后残差自由度不足。')
-  const raw = sample.map(row => columns.map(column => column.at(row)))
-  const means = columns.map((_, i) => moments(raw.map(row => row[i])).mean!)
+  const allColumns = modelColumns(terms, sample)
+  const full = sample.map(row => allColumns.map(column => column.at(row)))
+  const means = allColumns.map((_, i) => moments(full.map(row => row[i])).mean!)
   const yMean = moments(y).mean!
   const entries = [...groups.values()].map(rows => ({
     rows,
-    covariates: columns.map((_, i) => moments(rows.map(row => raw[row][i])).mean!),
+    covariates: allColumns.map((_, i) => moments(rows.map(row => full[row][i])).mean!),
     outcome: moments(rows.map(row => y[row])).mean!,
   }))
-  const adjusted = raw.map(row => [...row]), adjustedY = [...y]
+  const centered = full.map(row => [...row]), adjustedY = [...y]
   entries.forEach(group => group.rows.forEach(row => {
-    adjusted[row] = raw[row].map((value, i) => value - group.covariates[i] + means[i])
+    centered[row] = full[row].map((value, i) => value - group.covariates[i] + means[i])
     adjustedY[row] = y[row] - group.outcome + yMean
   }))
   const owner: number[] = []
   entries.forEach((group, i) => group.rows.forEach(row => { owner[row] = i }))
-  const within = leastSquares(new Matrix(adjusted), adjustedY, '组内设计矩阵')
+  const withinKept = independentColumns(new Matrix(centered), true)
+  const kept = random ? allColumns.map((_, i) => i) : withinKept
+  const retained = new Set(kept)
+  const omitted = allColumns.flatMap((column, i) => retained.has(i) ? [] : [column.name])
+  const columns = kept.map(i => allColumns[i])
+  const k = columns.length
+  const modelDf = k - 1
+  const residualDf = n - g - (withinKept.length - 1)
+  if (residualDf < 1) throw new Error('吸收固定效应后残差自由度不足。')
+  const raw = full.map(row => kept.map(i => row[i]))
+  const adjusted = centered.map(row => kept.map(i => row[i]))
+  entries.forEach(group => { group.covariates = kept.map(i => group.covariates[i]) })
+  // RE uses within residuals for sigma_e even when it estimates time-invariant
+  // regressors. Only the first-stage within rank determines those residual df.
+  const withinDesign = random ? centered.map(row => withinKept.map(i => row[i])) : adjusted
+  const within = leastSquares(new Matrix(withinDesign), adjustedY, '组内设计矩阵')
   const mse = within.sse / residualDf
   const wtss = moments(adjustedY).variance! * (n - 1)
   if (!(mse > 0) || within.sse <= wtss * 1e-27 || !Number.isFinite(mse)) throw new Error('组内变异不足或完全拟合，无法可靠估计推断统计量。')
@@ -95,7 +119,25 @@ export function fitPanel(data: Data, command: Command, selected: number[]): Mode
     variance = model.sse / (n - k)
     df = undefined
   }
-  const covariance = model.bread.mul(variance)
+  let covariance = model.bread.clone().mul(variance)
+  let clusters: number | undefined
+  if (cluster !== undefined) {
+    const aggregated = new Map<Value, number[]>()
+    for (const group of entries) {
+      const key = data.rows[sample[group.rows[0]]][cluster]
+      if (!group.rows.every(i => data.rows[sample[i]][cluster] === key)) {
+        throw new Error('当前聚类方差要求每个面板或吸收组完全位于同一聚类中。')
+      }
+      const score = aggregated.get(key) ?? Array<number>(k).fill(0)
+      for (const i of group.rows) adjusted[i].forEach((value, j) => { score[j] += value * model.residuals[i] })
+      aggregated.set(key, score)
+    }
+    clusters = aggregated.size
+    if (clusters < 2) throw new Error('聚类稳健方差至少需要两个有效聚类。')
+    df = clusters - 1
+    const correction = clusters / (clusters - 1) * (n - 1) / (absorbed ? residualDf : n - k)
+    covariance = sandwich(model.bread, [...aggregated.values()], correction)
+  }
   const { coefficients } = model
   const level = confidence(command)
   const predictions = (row: number) => complete(terms, row) ? columns.reduce((sum, col, i) => sum + col.at(row) * coefficients[i], 0) : null
@@ -108,33 +150,37 @@ export function fitPanel(data: Data, command: Command, selected: number[]): Mode
     const centeredPrediction = coefficients.reduce((sum, b, j) => sum + b * row[j], 0)
     return centeredPrediction - meanPredictions[owner[i]]
   }), withinCentered()) : 1 - within.sse / wtss
-  const t = (modelDf && !random) ? Math.max(0, (wtss - within.sse) / modelDf / mse) :
-    modelDf ? randomWald() : null
-  const p = t === null ? null : random ? chisqTail(t, modelDf) : fTail(t, modelDf, residualDf)
+  const joint = modelDf && (random || cluster !== undefined)
+    ? wald(coefficients.slice(0, modelDf), covariance.subMatrix(0, modelDf - 1, 0, modelDf - 1)) : null
+  const t = !modelDf ? null : random ? joint :
+    cluster !== undefined ? (joint === null ? null : joint / modelDf) : Math.max(0, (wtss - within.sse) / modelDf / mse)
+  const p = t === null ? null : random ? chisqTail(t, modelDf) : fTail(t, modelDf, df!)
   const inferred = coefficients.map((value, i) => inference(value, covariance.get(i, i), level, df))
-  const pooled = random ? undefined : leastSquares(new Matrix(raw), y, '混合回归设计矩阵')
-  const groupF = pooled && Math.max(0, (pooled.sse - within.sse) / (g - 1) / mse)
+  const pooled = cluster === undefined ? leastSquares(new Matrix(raw), y, '混合回归设计矩阵') : undefined
+  const groupF = !random && pooled ? Math.max(0, (pooled.sse - within.sse) / (g - 1) / mse) : undefined
   const sizes = moments(entries.map(group => group.rows.length))
   const effects = random ? sigmaU! : moments(groupErrors).variance!
   const name = data.variables[panel].name
+  const lmDenominator = entries.reduce((sum, group) => sum + group.rows.length ** 2, 0) - n
+  const lm = random && pooled && pooled.sse > 0 && lmDenominator > 0 ? n ** 2 / (2 * lmDenominator) * Math.max(0,
+    entries.reduce((sum, group) => sum + group.rows.reduce((total, i) => total + pooled.residuals[i], 0) ** 2, 0) / pooled.sse - 1) ** 2 : undefined
   return {
     method: command.name, outcome: dependent.name, names: columns.map(col => col.name), coefficients, covariance: covariance.to2DArray(),
-    n, df, modelDf, statistic: t, p, level, robust: false, r2, adjR2, rmse: absorbed ? Math.sqrt(mse) : undefined,
+    n, df, modelDf, statistic: t, p, level, robust: cluster !== undefined, clusters, omitted, termOrder: allColumns.map(col => col.name),
+    randomEffectsLm: lm,
+    designAt: row => complete(terms, row) ? columns.map(col => col.at(row)) : null, r2, adjR2, rmse: absorbed ? Math.sqrt(mse) : undefined,
     standardErrors: inferred.map(item => item.se), intervals: inferred.map(item => [item.lower, item.upper]), pValues: inferred.map(item => item.p),
     fitted: predictions, observed: row => numeric(dependent.read(row)), design: raw, errors: model.residuals, sample, intercept: true, unitWeights: true, data,
     panel: { name, groups: g, random, min: sizes.min!, max: sizes.max!, mean: n / g,
       within: rw, between: squaredCorrelation(entries.map(group => group.outcome), meanPredictions),
       overall: squaredCorrelation(y, sample.map(row => predictions(row)!)), sigmaU: Math.sqrt(effects), sigmaE: Math.sqrt(mse),
-      rho: effects / (effects + mse), corr: groupErrors.length ? signedCorr(groupErrors, meanPredictions) : undefined,
+      rho: effects / (effects + mse), corr: random ? undefined :
+        signedCorr(owner.map(index => groupErrors[index]), sample.map(row => predictions(row)!)),
       groupF, groupP: groupF === undefined ? undefined : fTail(groupF, g - 1, residualDf) },
   }
 
   function withinCentered() { return y.map((value, i) => value - entries[owner[i]].outcome) }
-  function randomWald() {
-    const sub = covariance.subMatrix(0, modelDf - 1, 0, modelDf - 1)
-    const b = Matrix.columnVector(coefficients.slice(0, modelDf))
-    return b.transpose().mmul(decompose(sub, '随机效应协方差').solve(b)).get(0, 0)
-  }
+
 }
 
 function signedCorr(a: number[], b: number[]) {

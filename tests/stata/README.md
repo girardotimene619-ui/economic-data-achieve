@@ -24,3 +24,19 @@ python tests/stata/compare.py
 PowerShell 可先执行 `$env:EDA_STATA_ACTUAL = "tests/stata/actual-app.json"`，再执行 `npm test`。`example.do` 可独立运行。
 
 开发环境未安装原生 Stata。上述公开基准和独立参考已核对，仍需在 Stata 中实跑复现脚本和专用对照。
+
+## 第一轮人工验收的自动回归
+
+- [原始工作簿](fixtures/indonesia-bop-2015-2024.xlsx) 为用户提供的已清洗附件，10 条观测、30 个字段，SHA-256 为 `1de4a494f8d81b9d3af0ad8f27ea8c61f0b10f67c1529ab748742d0348887532`。测试保留原始数据与表头，单独生成验收所需的分组、滞后和交互项。
+- `python tests/stata/review_reference.py` 使用 openpyxl、NumPy、SciPy 重新生成基准 JSON 及构造的非平衡面板。浏览器引擎的输出不参与参考生成。[生成器](review_reference.py) · [自动回归](../unit/stata-review.test.ts)
+- 官方 `nlswork.dta` 可用 Pandas 转为 CSV。保留 `idcode,ln_wage,grade,age,ttl_exp,tenure,black,not_smsa,south`，其中 `black` 是 `race==2` 的数值指示变量并保留原缺失。用 `float_format="%.17g"` 导出，将文件路径设为 `EDA_STATA_NLSWORK`。测试按手册印刷精度比较 FE、RE 和 LM。[官方数据](https://www.stata-press.com/data/r19/nlswork.dta)
+- 原生 Stata 环境可从项目根目录运行 `do tests/stata/review.do`，对工作簿进行单独复核。当前 Cloud 未安装 Stata。运行该脚本和用户实际导出的复现包仍属于原生验证待办。
+
+| 实际命令 | 通过 | 失败 | 跳过 |
+| --- | ---: | ---: | ---: |
+| `npm test`（常规离线测试） | 59 | 0 | 3 |
+| `EDA_STATA_NLSWORK=… EDA_STATA_REGSMPL=… EDA_STATA_ACTUAL=… npm test`（含公开示例及写出对照文件） | 62 | 0 | 0 |
+| `ECONOMIC_CHROMIUM=/usr/bin/chromium npm run test:e2e`（生产构建） | 19 | 0 | 0 |
+| `ECONOMIC_E2E_DEV=1 ECONOMIC_CHROMIUM=/usr/bin/chromium npm run test:e2e -- --grep 完整验收工作簿`（开发模式复跑） | 1 | 0 | 0 |
+
+TypeScript 类型检查和 Vite 生产构建均通过。当前仓库未配置 lint。原生 Stata 执行次数为 0。

@@ -1,4 +1,7 @@
 import { compare, isString, numeric, variable, varlist, type Data, type Value } from './dataset'
+import { formatValue } from './displayFormat'
+import { ranksum } from './groupTests'
+import { xtsum } from './panelDiagnostics'
 import { confidence } from './models'
 import { allowOptions, Cursor, type Command } from './syntax'
 import { chisqTail, critical, moments, quantile, renderNumber, tTail, type Result } from './results'
@@ -10,7 +13,7 @@ const values = (data: Data, col: number, rows: number[]) => rows.flatMap(index =
   return value === null ? [] : [value]
 })
 const ordered = (a: number[]) => [...a].sort((left, right) => left - right)
-const labels = (data: Data, col: number, value: Value) => data.variables[col].labels?.[String(value)] ?? value
+const labels = (data: Data, col: number, value: Value) => data.variables[col].labels?.[String(value)] ?? formatValue(value, data.variables[col].format)
 
 function summarize(data: Data, command: Command, rows: number[]): Result[] {
   allowOptions(command, ['detail', 'd'])
@@ -21,14 +24,20 @@ function summarize(data: Data, command: Command, rows: number[]): Result[] {
     const dataValues = isString(data.variables[col]) ? [] : values(data, col, rows)
     return { name: data.variables[col].name, m: moments(dataValues), dataValues }
   })
-  if (!detailed) return [{ title: 'Summary statistics', headers: ['Variable', 'Obs', 'Mean', 'Std. dev.', 'Min', 'Max'],
+  const returned = (m: ReturnType<typeof moments>, sorted?: number[], skewness?: number | null, kurtosis?: number | null) => ({
+    N: m.n, sum_w: m.n, mean: m.mean, Var: m.variance, sd: m.variance === null ? null : Math.sqrt(m.variance),
+    min: m.min, max: m.max, sum: m.sum,
+    ...(sorted ? { ...Object.fromEntries(percentages.map(p => ['p' + p, quantile(sorted, p)])),
+      skewness: skewness ?? null, kurtosis: kurtosis ?? null } : {}),
+  })
+  if (!detailed) return [{ title: 'Summary statistics', returned: sample.length ? returned(sample.at(-1)!.m) : {}, headers: ['Variable', 'Obs', 'Mean', 'Std. dev.', 'Min', 'Max'],
     rows: sample.map(({ name, m }) => [name, m.n, m.mean, m.variance === null ? null : Math.sqrt(m.variance), m.min, m.max]) }]
   return sample.map(({ name, m, dataValues }) => {
     const sorted = ordered(dataValues)
     const sums = m.mean === null ? [] : dataValues.map(value => value - m.mean!)
     const variance = m.variance === null ? null : m.variance * (m.n - 1) / m.n
     const shape = (degree: number) => variance ? sums.reduce((sum, value) => sum + (value / Math.sqrt(variance)) ** degree, 0) / m.n : null
-    return { title: name, lines: [
+    return { title: name, returned: returned(m, sorted, shape(3), shape(4)), lines: [
       'Obs = ' + m.n, 'Sum of wgt. = ' + m.n, 'Mean = ' + renderNumber(m.mean),
       'Std. dev. = ' + renderNumber(m.variance === null ? null : Math.sqrt(m.variance)),
       'Variance = ' + renderNumber(m.variance), 'Skewness = ' + renderNumber(shape(3)), 'Kurtosis = ' + renderNumber(shape(4)),
@@ -69,10 +78,10 @@ function tabstat(data: Data, command: Command, rows: number[]): Result {
 }
 
 function tabulate(data: Data, command: Command, rows: number[]): Result[] {
-  allowOptions(command, ['missing', 'm', 'row', 'column', 'cell', 'chi2', 'nolabel', 'nofreq'])
+  allowOptions(command, ['missing', 'm', 'row', 'column', 'col', 'cell', 'chi2', 'nolabel', 'nofreq', 'exact'])
   const cols = varlist(data, command.arguments)
   if (!cols.length || cols.length > 2) throw new Error('tabulate 需要一个或两个变量。')
-  if (cols.length === 1 && ['row', 'column', 'cell', 'chi2', 'nofreq'].some(name => command.options.has(name))) throw new Error('该选项需要两个列联变量。')
+  if (cols.length === 1 && ['row', 'column', 'col', 'cell', 'chi2', 'nofreq', 'exact'].some(name => command.options.has(name))) throw new Error('该选项需要两个列联变量。')
   const obs = rows.map(index => cols.map(col => data.rows[index][col])).filter(row => command.options.has('missing') || command.options.has('m') || !row.some(missing))
   if (!obs.length) throw new Error('没有可用于制表的观测。')
   const unique = cols.map((_, index) => [...new Set(obs.map(row => row[index]))].sort(compare))
@@ -82,7 +91,7 @@ function tabulate(data: Data, command: Command, rows: number[]): Result[] {
     const counts = new Map<Value, number>()
     obs.forEach(([value]) => counts.set(value, (counts.get(value) ?? 0) + 1))
     let cumulative = 0
-    return [{ title: 'One-way table', headers: [data.variables[cols[0]].name, 'Freq.', 'Percent', 'Cum.'], rows: [
+    return [{ title: 'One-way table', returned: { N: obs.length, r: unique[0].length }, headers: [data.variables[cols[0]].name, 'Freq.', 'Percent', 'Cum.'], rows: [
       ...unique[0].map(value => {
         const count = counts.get(value)!
         cumulative += count
@@ -105,18 +114,53 @@ function tabulate(data: Data, command: Command, rows: number[]): Result[] {
   const total = obs.length
   if (!command.options.has('nofreq')) output.push(table('Frequency', (i, j) => counts[i][j], rowTotals, i => colTotals[i], total))
   if (command.options.has('row')) output.push(table('Row percentages', (i, j) => 100 * counts[i][j] / rowTotals[i], rowTotals.map(() => 100), i => 100 * colTotals[i] / total, 100))
-  if (command.options.has('column')) output.push(table('Column percentages', (i, j) => 100 * counts[i][j] / colTotals[j], rowTotals.map(v => 100 * v / total), () => 100, 100))
+  if (command.options.has('column') || command.options.has('col')) output.push(table('Column percentages', (i, j) => 100 * counts[i][j] / colTotals[j], rowTotals.map(v => 100 * v / total), () => 100, 100))
   if (command.options.has('cell')) output.push(table('Cell percentages', (i, j) => 100 * counts[i][j] / total, rowTotals.map(v => 100 * v / total), i => 100 * colTotals[i] / total, 100))
+  const returned: Record<string, number | null> = { N: total, r: counts.length, c: colTotals.length }
   if (command.options.has('chi2')) {
     const df = (counts.length - 1) * (colTotals.length - 1)
     const stat = counts.reduce((sum, row, i) => sum + row.reduce((subtotal, n, j) => {
       const expected = rowTotals[i] * colTotals[j] / total
       return subtotal + (n - expected) ** 2 / expected
     }, 0), 0)
-    output.push({ title: 'Pearson chi-squared', headers: ['chi2', 'df', 'Pr'], rows: [[df ? stat : null, df, df ? chisqTail(stat, df) : null]] })
+    returned.chi2 = df ? stat : null
+    returned.p = df ? chisqTail(stat, df) : null
+    output.push({ title: 'Pearson chi-squared', headers: ['chi2', 'df', 'Pr'], rows: [[returned.chi2, df, returned.p]] })
+  }
+  if (command.options.has('exact')) {
+    if (counts.length !== 2 || colTotals.length !== 2) throw new Error('当前 Fisher exact 仅支持 2 × 2 列联表。')
+    const [two, one] = fisher2x2(counts[0][0], rowTotals[0], colTotals[0], total)
+    returned.p_exact = two
+    returned.p1_exact = one
+    output.push({ title: 'Fisher exact test', headers: ['Two-sided', 'One-sided'], rows: [[two, one]], numeric: { two, one } })
   }
   if (!output.length) throw new Error('nofreq 需要至少选择一种其他制表统计量。')
+  output.at(-1)!.returned = returned
   return output
+}
+
+// Ratios of successive hypergeometric masses. Starting at the mode avoids
+// underflow in the normalization and preserves small, representable tails.
+function fisher2x2(observed: number, row: number, column: number, total: number) {
+  const low = Math.max(0, row + column - total), high = Math.min(row, column)
+  const mode = Math.min(high, Math.max(low, Math.floor((row + 1) * (column + 1) / (total + 2))))
+  const logs = Array<number>(high - low + 1)
+  const step = (x: number) => Math.log(row - x) + Math.log(column - x) - Math.log(x + 1) - Math.log(total - row - column + x + 1)
+  logs[mode - low] = 0
+  for (let x = mode; x < high; x++) logs[x + 1 - low] = logs[x - low] + step(x)
+  for (let x = mode; x > low; x--) logs[x - 1 - low] = logs[x - low] - step(x - 1)
+  const threshold = logs[observed - low] + 1e-12
+  let normalization = 0, two = 0, one = 0
+  const left = observed * total <= row * column
+  logs.forEach((value, index) => {
+    const p = Math.exp(value)
+    normalization += p
+    if (value <= threshold) {
+      two += p
+      if (left ? index + low <= observed : index + low >= observed) one += p
+    }
+  })
+  return [Math.min(1, two / normalization), Math.min(1, one / normalization)]
 }
 
 function correlations(data: Data, command: Command, rows: number[]): Result[] {
@@ -138,12 +182,14 @@ function correlations(data: Data, command: Command, rows: number[]): Result[] {
   }))
   const headers = ['', ...names(data, cols)]
   const result = (title: string, key: 'r' | 'n' | 'p'): Result => ({ title, headers,
-    rows: pairs.map((row, i) => [headers[i + 1], ...row.map(stat => stat[key])]),
+    rows: pairs.map((row, i) => [headers[i + 1], ...row.map((stat, j) => key === 'p' && i === j ? '' : stat[key])]),
     lines: listwise ? ['Number of obs = ' + sample.length] : undefined,
   })
-  return [result('Pearson correlations', 'r'),
+  const output = [result('Pearson correlations', 'r'),
     ...(command.options.has('sig') ? [result('Two-sided significance', 'p')] : []),
     ...(command.options.has('obs') ? [result('Number of observations', 'n')] : [])]
+  if (!pairwise) output[0].returned = { N: sample.length, ...(cols.length === 2 ? { rho: pairs[1][0].r } : {}) }
+  return output
 }
 
 function ttest(data: Data, command: Command, rows: number[]): Result {
@@ -212,19 +258,21 @@ function ttest(data: Data, command: Command, rows: number[]): Result {
       : (va + vb) ** 2 / (va ** 2 / (m.n - 1) + vb ** 2 / (other.n - 1))
   const estimate = m.mean! - (other?.mean ?? 0)
   const stat = (estimate - nullMean) / se
-  const two = tTail(stat, df), low = stat < 0 ? two / 2 : 1 - two / 2
+  const two = tTail(stat, df), low = stat < 0 ? two / 2 : 1 - two / 2, high = stat >= 0 ? two / 2 : 1 - two / 2
   const level = confidence(command)
   const width = critical(level, df) * se
   return { title, lines: ['H0: ' + (right || title.startsWith('Paired') ? 'diff' : 'mean') + ' = ' + nullMean,
     ...(other ? groupNames.map((name, i) => name + ': N = ' + (i ? other.n : m.n) + ', mean = ' + renderNumber(i ? other.mean : m.mean)) : ['Number of obs = ' + m.n]),
-    'Degrees of freedom = ' + renderNumber(df), 'Pr(T < t) = ' + renderNumber(low), 'Pr(T > t) = ' + renderNumber(1 - low)],
+    'Degrees of freedom = ' + renderNumber(df), 'Pr(T < t) = ' + renderNumber(low), 'Pr(T > t) = ' + renderNumber(high)],
     headers: ['Estimate', 'Std. err.', 't', 'P>|t|', '[' + level + '% conf.', 'interval]'],
     rows: [[estimate, se, stat, two, estimate - width, estimate + width]],
     numeric: { estimate, se, stat, df, p: two, interval: [estimate - width, estimate + width], n: m.n, n2: other?.n },
+    returned: { N_1: m.n, mu_1: m.mean, sd_1: Math.sqrt(m.variance!), se, t: stat, df_t: df, p: two, p_l: low, p_u: high,
+      ...(other ? { N_2: other.n, mu_2: other.mean, sd_2: Math.sqrt(other.variance!) } : {}) },
   }
 }
 
-export const statistics = new Set(['describe', 'codebook', 'list', 'count', 'misstable', 'summarize', 'tabstat', 'tabulate', 'correlate', 'pwcorr', 'ttest'])
+export const statistics = new Set(['describe', 'codebook', 'list', 'count', 'misstable', 'summarize', 'tabstat', 'tabulate', 'correlate', 'pwcorr', 'ttest', 'xtsum', 'ranksum'])
 export function stats(data: Data, command: Command, rows: number[]): Result[] {
   switch (command.name) {
     case 'summarize': return summarize(data, command, rows)
@@ -232,12 +280,14 @@ export function stats(data: Data, command: Command, rows: number[]): Result[] {
     case 'tabulate': return tabulate(data, command, rows)
     case 'correlate':
     case 'pwcorr': return correlations(data, command, rows)
+    case 'ranksum': return [ranksum(data, command, rows)]
+    case 'xtsum': return xtsum(data, command, rows)
     case 'ttest': return [ttest(data, command, rows)]
   }
   if (command.name === 'count') {
     allowOptions(command)
     new Cursor(command.arguments).done()
-    return [{ title: 'Count', lines: [String(rows.length)], numeric: { N: rows.length } }]
+    return [{ title: 'Count', lines: [String(rows.length)], numeric: { N: rows.length }, returned: { N: rows.length } }]
   }
   const misstable = command.name === 'misstable'
   if (misstable) new Cursor(command.arguments).expect('summarize')
@@ -248,14 +298,14 @@ export function stats(data: Data, command: Command, rows: number[]): Result[] {
       allowOptions(command, ['short'])
       return [{ title: 'Contains data', lines: ['Observations: ' + data.rows.length, 'Variables: ' + data.variables.length,
         'Sorted by: ' + data.sorted.join(' ')], ...(command.options.has('short') ? {} : {
-          headers: ['Variable name', 'Storage type', 'Variable label'], rows: variables.map(v => [v.name, v.type, v.label]),
+          headers: ['Variable name', 'Storage type', 'Display format', 'Variable label'], rows: variables.map(v => [v.name, v.type, v.format ?? '', v.label]),
         }) }]
     case 'list': {
       allowOptions(command, ['noobs', 'nolabel'])
       const show = rows.slice(0, 1000)
       const hasObs = !command.options.has('noobs')
       return [{ title: 'List', headers: [...(hasObs ? ['Obs'] : []), ...names(data, cols)], rows: show.map(index =>
-        [...(hasObs ? [index + 1] : []), ...cols.map(col => command.options.has('nolabel') ? data.rows[index][col] : labels(data, col, data.rows[index][col]))]),
+        [...(hasObs ? [index + 1] : []), ...cols.map(col => command.options.has('nolabel') ? formatValue(data.rows[index][col], data.variables[col].format) : labels(data, col, data.rows[index][col]))]),
         lines: show.length === rows.length ? undefined : ['仅在结果区显示前 1,000 条观测（共 ' + rows.length + ' 条）。'],
       }]
     }

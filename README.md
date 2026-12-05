@@ -54,6 +54,8 @@ npm start
 3. 数据变换只作用于内存。解析和计算都在浏览器 Worker 中执行。可用模型、选项和数据限制见[兼容清单](docs/stata-compatibility.md)。
 4. 「生成 do 文件」下载 `analysis.do`。「导出结果」可下载结果 TXT，或下载包含 `analysis.do`、`analysis-input.csv` 和 `results.txt` 的复现 ZIP。解压后在 Stata 中切换到解压目录并运行 `do analysis.do`，也可修改脚本中的 `data_root`。脚本记录源路径、工作表、表头及选中范围，重建同一份初始数据，再依次执行成功的命令。
 
+同一模型可连续运行 `predict double xb, xb`、`predict double ehat, residuals` 和 `predict double xb_se, stdp`，再用 `ereturn list` 查看当前保存的标量。用 `preserve` 与 `restore` 围住临时的 `keep` 或 `collapse`。正式兼容范围和未支持选项见[Stata 兼容性报告](docs/stata-compatibility.md)。
+
 以下命令可粘贴到分析窗口，数据使用 [synthetic.csv](tests/stata/synthetic.csv)。也可直接在 Stata 中运行 [example.do](tests/stata/example.do)。
 
 ```stata
@@ -79,4 +81,4 @@ Linux 上已有 Chromium 时也可运行 `ECONOMIC_CHROMIUM=/usr/bin/chromium np
 
 目标平台原生检查使用 Windows Chrome 和 Edge 各运行一次本地静态预览。选择一个含 CSV 和多工作表 Excel 的测试目录，验证授权及重开恢复、浏览器权限撤销与重新授权、改名后的索引提示、清洗结果在系统文件管理器中出现，以及原始文件字节保持一致。
 
-Stata 兼容性测试使用 Stata 手册公布的普通、稳健、聚类、吸收效应和面板回归结果，以及独立的 NumPy／SciPy 数值参考。可在 Stata 中运行 [compare.do](tests/stata/compare.do)，再运行 [compare.py](tests/stata/compare.py) 比较两端未舍入的数值和变换后数据。命令和误差容限见[对照验证说明](tests/stata/README.md)。
+Stata 兼容性测试使用 Stata 手册公布的普通、稳健、聚类、吸收效应和面板回归结果，以及独立的 NumPy／SciPy 数值参考。可在 Stata 中运行 [compare.do](tests/stata/compare.do)，再运行 [compare.py](tests/stata/compare.py) 比较两端未舍入的数值和变换后数据。第一轮人工验收的完整工作簿和对照脚本见[回归测试材料](tests/stata/fixtures)与[review.do](tests/stata/review.do)。命令和误差容限见[对照验证说明](tests/stata/README.md)。

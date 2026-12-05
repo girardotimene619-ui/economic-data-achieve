@@ -59,7 +59,14 @@ export function doFile(source: Source, data: Data, replay: string[]) {
     const name = names[names.length - i - 1]
     lines.push('order ' + name + ', first')
   })
-  return [...lines, '', ...replay, ''].join('\n')
+  let pending = false
+  for (const line of replay) {
+    if (/^preserve(?:\s|$)/.test(line)) pending = true
+    if (/^restore(?:\s|$)/.test(line)) pending = false
+  }
+  // A native do-file otherwise restores the preserved input automatically
+  // on exit. Keep the final working dataset if the interactive scope was open.
+  return [...lines, '', ...replay, ...(pending ? ['restore, not'] : []), ''].join('\n')
 }
 
 export function replayZip(script: string, data: Data, output: string) {

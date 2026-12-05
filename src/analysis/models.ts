@@ -1,14 +1,21 @@
-import { isString, numeric, variable, type Data } from './dataset'
+import { numeric, variable, type Data } from './dataset'
 import { complete, designTerms, modelColumns, response } from './design'
 import { expression } from './expression'
 import { Cursor, allowOptions, type Command } from './syntax'
-import { Matrix, decompose, gramInverse, inverse, sandwich } from './linearAlgebra'
-import { chisqTail, critical, fTail, moments, normalCdf, normalDensity, pValue, renderNumber, type Result } from './results'
+import { Matrix, decompose, gramInverse, independentColumns, inverse, sandwich } from './linearAlgebra'
+import { chisqTail, critical, displayP, fTail, normalCdf, normalDensity, pValue, renderNumber, type Result } from './results'
 
 export interface Model {
   method: string
   outcome: string
   names: string[]
+  omitted?: string[]
+  termOrder?: string[]
+  ll?: number
+  ll0?: number
+  designAt?: (row: number) => number[] | null
+  dependencies?: string[]
+  randomEffectsLm?: number
   coefficients: number[]
   covariance: number[][]
   n: number
@@ -63,7 +70,7 @@ function vce(data: Data, command: Command) {
   }
   cursor.done()
   if (name === 'robust') return { robust: true, cluster: -1 }
-  if (name === 'ols' && command.name === 'regress') return { robust: false, cluster: -1 }
+  if ((name === 'ols' && command.name === 'regress') || (name === 'unadjusted' && command.name === 'ivregress')) return { robust: false, cluster: -1 }
   throw new Error('不支持的方差估计方法 vce(' + name + ')。')
 }
 
@@ -78,7 +85,7 @@ export function confidence(command: Command) {
   return level
 }
 
-function wald(beta: number[], covariance: Matrix) {
+export function wald(beta: number[], covariance: Matrix) {
   try {
     const values = Matrix.columnVector(beta)
     const value = values.transpose().mmul(inverse(covariance, '检验的协方差矩阵')).mmul(values).get(0, 0)
@@ -97,14 +104,15 @@ export function inference(coef: number, variance: number, level: number, df?: nu
 export function modelResult(model: Model): Result {
   const { method, outcome, n, df, modelDf, statistic, p, r2, adjR2, rmse, level, robust, clusters } = model
   const { panel } = model
-  const linear = method === 'regress' || method === 'areg' || (method === 'xtreg' && !panel?.random)
+  const linear = df !== undefined || method === 'regress' || method === 'areg'
   const testLabel = linear ? 'F(' + modelDf + ', ' + df + ')' : ((robust || method === 'ivregress' || panel?.random) ? 'Wald' : 'LR') + ' chi2(' + modelDf + ')'
   const labels = [
     'Number of obs = ' + n,
-    ...(modelDf ? [testLabel + ' = ' + renderNumber(statistic), 'Prob > ' + (linear ? 'F' : 'chi2') + ' = ' + renderNumber(p)] : []),
+    ...(modelDf ? [testLabel + ' = ' + renderNumber(statistic), 'Prob > ' + (linear ? 'F' : 'chi2') + ' = ' + renderNumber(displayP(p, statistic ?? NaN))] : []),
+    ...(model.ll === undefined ? [] : ['Log likelihood = ' + renderNumber(model.ll)]),
     ...(clusters === undefined ? [] : ['Number of clusters = ' + clusters]),
     ...(r2 === undefined ? [] : [(linear || method === 'ivregress' ? 'R-squared' : 'Pseudo R2') + ' = ' + renderNumber(r2)]),
-    ...(adjR2 === undefined ? [] : ['Adj R-squared = ' + renderNumber(adjR2)]),
+    ...(adjR2 === undefined || method === 'ivregress' ? [] : ['Adj R-squared = ' + renderNumber(adjR2)]),
     ...(rmse === undefined ? [] : ['Root MSE = ' + renderNumber(rmse)]),
     ...(panel ? [panel.name + ' · Number of groups = ' + panel.groups] : []),
     ...(panel && method === 'xtreg' ? [
@@ -117,16 +125,18 @@ export function modelResult(model: Model): Result {
       ', Prob > F = ' + renderNumber(panel.groupP ?? null)]),
 
   ]
-  const title = { regress: 'Linear regression', logit: 'Logistic regression', probit: 'Probit regression', ivregress: 'Instrumental variables 2SLS regression', areg: 'Linear regression, absorbing indicators', xtreg: panel?.random ? 'Random-effects GLS regression' : 'Fixed-effects (within) regression' }[method] ?? method
+  const title = { newey: 'Regression with Newey–West standard errors', regress: 'Linear regression', logit: 'Logistic regression', probit: 'Probit regression', ivregress: 'Instrumental variables 2SLS regression', areg: 'Linear regression, absorbing indicators', xtreg: panel?.random ? 'Random-effects GLS regression' : 'Fixed-effects (within) regression' }[method] ?? method
   return { title, lines: labels,
     headers: [outcome, 'Coef.', robust ? 'Robust std. err.' : 'Std. err.', df === undefined ? 'z' : 't', df === undefined ? 'P>|z|' : 'P>|t|', '[' + level + '% conf.', 'interval]'],
-    rows: model.names.map((name, index) => {
+    rows: (model.termOrder ?? model.names).map(name => {
+      const index = model.names.indexOf(name)
+      if (index === -1) return [name, '0 (omitted)', '', '', '', '', '']
       const coef = model.coefficients[index]
       const [lo, hi] = model.intervals[index]
-      return [name, coef, model.standardErrors[index], coef / model.standardErrors[index], model.pValues[index], lo, hi]
+      return [name, coef, model.standardErrors[index], coef / model.standardErrors[index], displayP(model.pValues[index], coef / model.standardErrors[index]), lo, hi]
     }),
     numeric: {
-      n, df, modelDf, statistic, p, r2, adjR2, rmse, clusters, panel, names: model.names,
+      n, df, modelDf, statistic, p, r2, adjR2, rmse, clusters, panel, names: model.names, omitted: model.omitted ?? [], ll: model.ll, ll0: model.ll0,
       coefficients: model.coefficients, covariance: model.covariance, standardErrors: model.standardErrors,
       intervals: model.intervals, pValues: model.pValues,
     },
@@ -183,11 +193,25 @@ function binaryFit(x: Matrix, y: number[], method: string) {
 export function fit(data: Data, command: Command, selected: number[]): Model {
   const binary = command.name === 'logit' || command.name === 'probit'
   const iv = command.name === 'ivregress'
+  const newey = command.name === 'newey'
   if (binary) allowOptions(command, [], ['level'])
-  else if (iv) allowOptions(command, [], ['level'])
+  else if (iv) allowOptions(command, ['small'], ['vce', 'level'])
+  else if (newey) allowOptions(command, ['noconstant'], ['lag', 'level'])
   else allowOptions(command, ['noconstant', 'robust'], ['vce', 'level'])
+  let lag = 0
+  if (newey) {
+    const lagOption = command.options.get('lag')
+    if (!lagOption) throw new Error('newey 必须指定 lag(#)。')
+    const cursor = new Cursor(lagOption)
+    lag = cursor.integer()
+    cursor.done()
+    if (lag < 0) throw new Error('newey 的滞后阶数不能为负。')
+    if (!data.time?.time || data.time.panel) throw new Error('newey 需要 tsset 声明单一时间序列。')
+    if (command.weight) throw new Error('当前 newey 仅支持无权回归。')
+  }
   if ((binary || iv) && command.weight) throw new Error(command.name + ' 的加权估计暂未支持。')
-  const { robust, cluster } = vce(data, command)
+  const { robust: sandwichVce, cluster } = vce(data, command)
+  const robust = sandwichVce || newey
   const level = confidence(command)
   const args = new Cursor(command.arguments)
   if (iv) args.expect('2')
@@ -209,7 +233,9 @@ export function fit(data: Data, command: Command, selected: number[]): Model {
   if (iv && [...exogenous, ...endogenous, ...instruments].some(term => term.length !== 1 || term[0].kind !== 'continuous')) {
     throw new Error('ivregress 2sls 当前仅支持普通数值变量。')
   }
-  const terms = [...exogenous, ...endogenous]
+  const terms = [...endogenous, ...exogenous]
+  const small = command.options.has('small')
+  if (iv && small && cluster >= 0) throw new Error('ivregress 的 small 与聚类组合暂未验证。')
   const intercept = !command.options.has('noconstant')
   const weights = weightRule(data, command)
   const sample: number[] = []
@@ -227,6 +253,14 @@ export function fit(data: Data, command: Command, selected: number[]): Model {
     y.push(value)
   }
   if (!sample.length) throw new Error('没有完整的有效观测。')
+  if (newey) {
+    const time = variable(data, data.time!.time!)
+    const delta = data.time!.delta
+    if (lag >= sample.length) throw new Error('newey 的 lag() 须小于估计样本量。')
+    if (sample.some((row, i) => i && Number(data.rows[row][time]) - Number(data.rows[sample[i - 1]][time]) !== delta)) {
+      throw new Error('newey 的有效时间样本不连续或未按时间排序。')
+    }
+  }
   const n = weights.kind === 'fweight' ? w.reduce((sum, weight) => sum + weight, 0) : sample.length
   if (!Number.isSafeInteger(n)) throw new Error('频数权重合计超出精确整数范围。')
   if (weights.kind === 'aweight') {
@@ -238,11 +272,18 @@ export function fit(data: Data, command: Command, selected: number[]): Model {
     y = y.map(value => Number(value !== 0))
     if (new Set(y).size !== 2) throw new Error('因变量没有同时包含零和非零观测。')
   }
-  const columns = modelColumns(terms, sample, intercept)
+  const allColumns = modelColumns(terms, sample, intercept)
+  const rawDesign = sample.map(row => allColumns.map(column => column.at(row)))
+  const full = new Matrix(rawDesign.map((row, i) => row.map(value => value * Math.sqrt(w[i]))))
+  const kept = command.name === 'regress' || newey ? independentColumns(full, intercept) : allColumns.map((_, i) => i)
+  if (!kept.length) throw new Error('模型完全共线，没有可估计的系数。')
+  const active = new Set(kept)
+  const omitted = allColumns.flatMap((column, i) => active.has(i) ? [] : [column.name])
+  const columns = kept.map(i => allColumns[i])
   const k = columns.length
   if (n <= k || sample.length < k) throw new Error('估计需要足够的观测和正的残差自由度。')
-  const design = sample.map(row => columns.map(column => column.at(row)))
-  const x = new Matrix(design.map((row, index) => row.map(value => value * Math.sqrt(w[index]))))
+  const design = rawDesign.map(row => kept.map(i => row[i]))
+  const x = full.selection(sample.map((_, i) => i), kept)
   const observed = (row: number) => numeric(dependent.read(row))
   const link = binary ? (value: number) => command.name === 'probit' ? normalCdf(value) : 1 / (1 + Math.exp(-value)) : (value: number) => value
   let coefficients: number[]
@@ -252,6 +293,8 @@ export function fit(data: Data, command: Command, selected: number[]): Model {
   let r2: number | undefined
   let adjR2: number | undefined
   let rmse: number | undefined
+  let ll: number | undefined
+  let ll0: number | undefined
   let statistic: number | null = null
   let p: number | null = null
   let errors: number[] = []
@@ -262,7 +305,8 @@ export function fit(data: Data, command: Command, selected: number[]): Model {
     coefficients = fitted.coefficients
     covariance = fitted.covariance
     const ratio = y.reduce((sum, value) => sum + value, 0) / n
-    const ll0 = n * (ratio * Math.log(ratio) + (1 - ratio) * Math.log1p(-ratio))
+    ll = fitted.likelihood
+    ll0 = n * (ratio * Math.log(ratio) + (1 - ratio) * Math.log1p(-ratio))
     r2 = 1 - fitted.likelihood / ll0
     if (modelDf) { statistic = Math.max(0, 2 * (fitted.likelihood - ll0)); p = chisqTail(statistic, modelDf) }
   } else {
@@ -281,43 +325,65 @@ export function fit(data: Data, command: Command, selected: number[]): Model {
     const mean = intercept ? y.reduce((sum, value, i) => sum + value * w[i], 0) / weightSum : 0
     const tss = y.reduce((sum, value, i) => sum + w[i] * (value - mean) ** 2, 0)
     if (!(sse > tss * 1e-27) || !(tss > 0) || !Number.isFinite(tss + sse)) throw new Error('因变量没有变异，或模型完全拟合，无法可靠计算推断统计量。')
-    df = iv ? undefined : n - k
-    const mse = sse / (iv ? n : n - k)
+    df = iv && !small ? undefined : n - k
+    const mse = sse / (iv && !small ? n : n - k)
     rmse = Math.sqrt(mse)
     r2 = sse > tss && iv ? undefined : 1 - sse / tss
-    if (!iv) adjR2 = 1 - sse / tss * (n - Number(intercept)) / (n - k)
-    if (cluster !== -1) {
+    if (r2 !== undefined) adjR2 = 1 - sse / tss * (n - Number(intercept)) / (n - k)
+    const scoreDesign = iv ? estimatingX.to2DArray() : design
+    if (newey) {
+      const scores = new Matrix(design.map((row, i) => row.map(value => value * errors[i])))
+      const scoreTranspose = scores.transpose()
+      const meat = scoreTranspose.mmul(scores)
+      for (let offset = 1; offset <= lag; offset++) {
+        const lagged = scores.subMatrix(0, sample.length - offset - 1, 0, k - 1)
+        const current = scores.subMatrix(offset, sample.length - 1, 0, k - 1)
+        const cross = lagged.transpose().mmul(current)
+        meat.add(Matrix.add(cross, cross.transpose()).mul(1 - offset / (lag + 1)))
+      }
+      covariance = bread.mmul(meat).mmul(bread.transpose()).mul(n / (n - k))
+    } else if (cluster !== -1) {
       const groups = new Map<number | string, number[]>()
       sample.forEach((row, i) => {
         const key = data.rows[row][cluster]!
         const score = groups.get(key) ?? Array<number>(k).fill(0)
-        design[i].forEach((value, j) => { score[j] += value * w[i] * errors[i] })
+        scoreDesign[i].forEach((value, j) => { score[j] += value * w[i] * errors[i] })
         groups.set(key, score)
       })
       clusters = groups.size
       if (clusters < 2) throw new Error('聚类稳健方差至少需要两个有效聚类。')
-      covariance = sandwich(bread, [...groups.values()], clusters / (clusters - 1) * (n - 1) / (n - k))
-      df = clusters - 1
+      const correction = iv ? 1 :
+        clusters / (clusters - 1) * (n - 1) / (n - k)
+      covariance = sandwich(bread, [...groups.values()], correction)
+      if (!iv) df = clusters - 1
     } else if (robust) {
-      const scores = design.map((row, i) => row.map(value => value * errors[i] * (weights.kind === 'fweight' ? Math.sqrt(w[i]) : w[i])))
-      covariance = sandwich(bread, scores, n / (n - k))
+      const scores = scoreDesign.map((row, i) => row.map(value => value * errors[i] * (weights.kind === 'fweight' ? Math.sqrt(w[i]) : w[i])))
+      covariance = sandwich(bread, scores, iv && !small ? 1 : n / (n - k))
     } else covariance = bread.mul(mse)
     if (modelDf) {
       if (!robust && !iv) statistic = Math.max(0, (tss - sse) / modelDf / mse)
       else {
         const joint = wald(coefficients.slice(0, modelDf), covariance.subMatrix(0, modelDf - 1, 0, modelDf - 1))
-        statistic = joint === null ? null : iv ? joint : joint / modelDf
+        statistic = joint === null ? null : df === undefined ? joint : joint / modelDf
       }
-      if (statistic !== null) p = iv ? chisqTail(statistic, modelDf) : fTail(statistic, modelDf, df!)
+      if (statistic !== null) p = df === undefined ? chisqTail(statistic, modelDf) : fTail(statistic, modelDf, df)
     }
   }
   const inferred = coefficients.map((coefficient, i) => inference(coefficient, covariance.get(i, i), level, df))
+  const designAt = (row: number) => complete(terms, row) ? columns.map(column => column.at(row)) : null
+  const sources = [dependent, ...terms.flat(), ...instruments.flat()]
+  const timeDependent = newey || sources.some(term => term.source !== term.name)
+  const dependencies = [...new Set([...sources.map(term => term.source),
+    ...(timeDependent ? [data.time?.panel, data.time?.time].filter((name): name is string => !!name) : [])])]
   return {
     method: command.name, outcome: dependent.name, names: columns.map(column => column.name), coefficients,
+    omitted, termOrder: allColumns.map(column => column.name), ll, ll0, designAt, dependencies,
     covariance: covariance.to2DArray(), n, df, modelDf, r2, adjR2, rmse, statistic, p, level, robust, clusters,
     standardErrors: inferred.map(item => item.se), intervals: inferred.map(item => [item.lower, item.upper]), pValues: inferred.map(item => item.p),
-    sample, observed, fitted: row => complete(terms, row)
-      ? link(columns.reduce((total, item, index) => total + item.at(row) * coefficients[index], 0)) : null,
+    sample, observed, fitted: row => {
+      const values = designAt(row)
+      return values ? link(values.reduce((total, value, index) => total + value * coefficients[index], 0)) : null
+    },
     design, errors, intercept, unitWeights: !weights.kind, data,
   }
 }
@@ -327,32 +393,4 @@ export function linearCombination(model: Model, vector: number[], level: number)
   const variance = model.covariance.reduce((total, row, i) =>
     total + row.reduce((sum, value, j) => sum + value * vector[i] * vector[j], 0), 0)
   return { coefficient, ...inference(coefficient, variance, level, model.df) }
-}
-
-export function diagnostic(model: Model, name: string): Result {
-  if (model.method !== 'regress' || !model.intercept || !model.unitWeights) throw new Error('当前诊断仅支持含截距的无权 regress。')
-  const k = model.modelDf
-  if (!k) throw new Error('当前模型只包含截距。')
-  const matrix = new Matrix(model.design)
-  if (name === 'vif') {
-    const inverseGram = gramInverse(matrix)
-    const rows = model.names.slice(0, k).map((term, col) => {
-      const values = moments(matrix.getColumn(col))
-      const vif = Math.max(1, inverseGram.get(col, col) * values.variance! * (values.n - 1))
-      return [term, vif, 1 / vif]
-    })
-    return { title: 'Variance inflation factors', headers: ['Variable', 'VIF', '1/VIF'], rows,
-      lines: ['Mean VIF = ' + renderNumber(rows.reduce((sum, row) => sum + Number(row[1]), 0) / k)] }
-  }
-  if (name !== 'hettest' || model.robust) throw new Error('当前诊断不支持 ' + name + ' 或此模型的方差设定。')
-  const fitted = model.sample.map(index => model.fitted(index)!)
-  const mean = moments(fitted)
-  const squared = model.errors.map(value => value ** 2)
-  const variance = squared.reduce((sum, item) => sum + item, 0) / model.n
-  const score = fitted.reduce((sum, value, i) => sum + (value - mean.mean!) * (squared[i] / variance - 1), 0)
-  const chi2 = score ** 2 / (2 * mean.variance! * (model.n - 1))
-  if (!Number.isFinite(chi2)) throw new Error('拟合值没有足够变异，无法进行异方差检验。')
-  return { title: 'Breusch–Pagan/Cook–Weisberg test for heteroskedasticity',
-    lines: ['Assumption: Normal error terms', 'Variable: Fitted values of ' + model.outcome, 'H0: Constant variance'],
-    headers: ['chi2(1)', 'Prob > chi2'], rows: [[chi2, chisqTail(chi2, 1)]] }
 }

@@ -1,0 +1,50 @@
+import type { Data, Value } from './dataset'
+import type { Model } from './models'
+
+export type Stored = Record<string, Value>
+
+export function modelLikelihood(model: Model) {
+  if (model.ll !== undefined) return model.ll
+  if (model.method !== 'regress' || !model.unitWeights) return undefined
+  const variance = model.errors.reduce((sum, e) => sum + e * e, 0) / model.n
+  return -.5 * model.n * (Math.log(2 * Math.PI) + 1 + Math.log(variance))
+}
+
+export function estimationResults(model?: Model): Stored {
+  if (!model) return {}
+  const { method, outcome, n, df, modelDf, rmse, r2, adjR2, statistic, p, robust, panel, ll0, clusters } = model
+  const linear = df !== undefined
+  const ll = modelLikelihood(model)
+  const scalar = (value?: number) => value ?? null
+  return {
+    cmd: method, depvar: outcome, N: n, df_m: modelDf,
+    ...(linear ? { df_r: df, F: statistic } : { chi2: statistic }),
+    ...(['regress', 'areg', 'ivregress', 'anova', 'newey'].includes(method) ? { r2: scalar(r2) } : {}),
+    ...(['regress', 'areg', 'anova', 'newey', 'ivregress'].includes(method) ? { r2_a: scalar(adjR2) } : {}),
+    ...(rmse === undefined ? {} : { rmse }),
+    ...(ll === undefined ? {} : { ll }),
+    ...(ll0 === undefined ? {} : { ll_0: ll0, r2_p: scalar(r2) }),
+    ...(panel && method === 'xtreg' ? { N_g: panel.groups, sigma_u: panel.sigmaU, sigma_e: panel.sigmaE,
+      rho: panel.rho, r2_w: scalar(panel.within), r2_b: scalar(panel.between), r2_o: scalar(panel.overall) } : {}),
+    ...(p === null ? {} : { p }),
+    ...(clusters === undefined ? {} : { N_clust: clusters }),
+    vce: clusters === undefined ? (robust ? 'robust' : ['regress', 'anova'].includes(method) ? 'ols' : method === 'ivregress' ? 'unadjusted' : 'oim') : 'cluster',
+  }
+}
+
+/** Model callbacks use the estimation snapshot. They remain safe when only
+ * metadata or other variables changed and the required rows are still aligned.
+ */
+export function sameEstimationData(data: Data, model: Model) {
+  const original = model.data
+  if (data === original) return true
+  if (data.observationOrder !== original.observationOrder || data.rows.length !== original.rows.length || JSON.stringify(data.time) !== JSON.stringify(original.time)) return false
+  const names = model.dependencies ?? original.variables.map(variable => variable.name)
+  const mapping = names.map(name => {
+    const before = original.variables.findIndex(variable => variable.name === name)
+    const after = data.variables.findIndex(variable => variable.name === name)
+    return [before, after]
+  })
+  return mapping.every(([before, after]) => after !== -1 && original.variables[before].type === data.variables[after].type &&
+    original.rows.every((row, i) => row[before] === data.rows[i][after]))
+}

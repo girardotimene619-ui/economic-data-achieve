@@ -900,3 +900,40 @@ test('可在结构卡片按源行重命名重复标签，关闭转换后恢复�
   await expect(result.getByRole('columnheader', { name: '2017' })).toBeVisible()
   await expect(result.getByRole('columnheader', { name: '2015' })).toHaveCount(0)
 })
+
+test('数据分析以完整验收工作簿执行连续预测并导出原生复现命令', async ({ page }) => {
+  await openFixture(page)
+  const data = [...await readFile('tests/stata/fixtures/indonesia-bop-2015-2024.xlsx')]
+  await page.evaluate(bytes => window.fixture.put('国际收支核验.xlsx', bytes), data)
+  await page.getByRole('button', { name: '选择本地文件夹' }).click()
+  await page.getByRole('button', { name: '国际收支核验.xlsx', exact: true }).click()
+  await page.getByRole('button', { name: '数据分析', exact: true }).click()
+  await expect(page.getByText('变量数 30', { exact: true })).toBeVisible()
+  const editor = page.getByRole('textbox', { name: 'Stata 命令' })
+  await editor.fill([
+    'rename v2 current_account',
+    'gen double goods2 = 2*v3',
+    'regress current_account v3 goods2 v6',
+    'predict double fitted, xb',
+    'predict double residual, residuals',
+    'estat hettest, iid',
+    'label variable current_account "经常账户余额（百万美元）"',
+    'format current_account %12.2f',
+    'assert current_account > 1e10',
+    'list current_account in 1/2, noobs',
+  ].join('\n'))
+  await editor.press('F5')
+  const results = page.getByRole('log')
+  await expect(results.getByRole('cell', { name: '0 (omitted)', exact: true })).toBeVisible()
+  await expect(results.getByRole('cell', { name: '-17518.74', exact: true })).toBeVisible()
+  await expect(results.getByText(/断言失败/)).toBeVisible()
+  await expect(page.getByText('变量数 33', { exact: true })).toBeVisible()
+  const exported = page.waitForEvent('download')
+  await page.getByRole('button', { name: '生成 do 文件' }).click()
+  const script = await readFile(await (await exported).path(), 'utf8')
+  expect(script).toContain('analysis-input.csv')
+  expect(script).toContain('predict double fitted, xb\npredict double residual, residuals\nestat hettest, iid')
+  expect(script).toContain('label variable current_account "经常账户余额（百万美元）"')
+  expect(script).toContain('format current_account %12.2f')
+  expect(script).not.toContain('assert current_account > 1e10')
+})

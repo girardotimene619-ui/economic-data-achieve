@@ -20,7 +20,8 @@ export function critical(level: number, df?: number) {
   }
   return (low + high) / 2
 }
-export const pValue = (stat: number, df?: number) => df === undefined ? 2 * normalCdf(-Math.abs(stat)) : tTail(stat, df)
+export const pValue = (stat: number, df?: number) => df === undefined ? chisqTail(stat * stat, 1) : tTail(stat, df)
+export const displayP = (p: number | null, statistic: number) => p === 0 && Number.isFinite(statistic) ? '< 5e-324' : p
 
 export function moments(values: number[]) {
   let n = 0, mean = 0, sum = 0, m2 = 0, min = Infinity, max = -Infinity

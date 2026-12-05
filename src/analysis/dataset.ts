@@ -8,11 +8,15 @@ export interface Variable {
   type: Storage
   label: string
   labels?: Record<string, string>
+  valueLabel?: string
+  format?: string
 }
 export interface Data {
   variables: Variable[]
   rows: Value[][]
   sorted: string[]
+  observationOrder?: number
+  valueLabels?: Record<string, Record<string, string>>
   time?: { panel?: string; time?: string; delta: number }
 }
 export const isString = (variable: Variable) => variable.type.startsWith('str')
@@ -178,7 +182,9 @@ export function timeReader(data: Data) {
     const moment = numeric(data.rows[row][time])
     if (moment === null || (panel >= 0 && data.rows[row][panel] === null)) return null
     const valueAt = (offset: number) => {
-      const index = lookup!.get(key(row, moment + offset * declared.delta))
+      const target = moment + offset * declared.delta
+      if (!Number.isSafeInteger(target)) return null
+      const index = lookup!.get(key(row, target))
       return index === undefined ? null : numeric(data.rows[index][column])
     }
     if (operator === 'L') return valueAt(-order)

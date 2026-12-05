@@ -1,7 +1,9 @@
 import { compare, MAX_DOUBLE, numeric, timeReader, variable, type Data, type Value } from './dataset'
 import { Cursor, type Token } from './syntax'
 
-export interface Obs { index: number; position: number; size: number }
+export interface Obs { index: number; position: number; size: number; group?: number }
+export type StoredResult = (kind: 'r' | 'e', key: string, obs: Obs) => Value
+export interface ExpressionOptions { stored?: StoredResult; runningSum?: boolean }
 export type Evaluate = (obs: Obs) => Value
 export const truth = (value: Value) => numeric(value) !== 0
 const finite = (value: number) => Number.isFinite(value) && Math.abs(value) < MAX_DOUBLE ? value : null
@@ -67,7 +69,7 @@ function fn(name: string, args: Evaluate[]): Evaluate {
   throw new Error('不支持的函数或参数数量：' + name + '()。')
 }
 
-export function expression(data: Data, tokens: Token[]): Evaluate {
+export function expression(data: Data, tokens: Token[], options: ExpressionOptions = {}): Evaluate {
   const cursor = new Cursor(tokens)
   const temporal = timeReader(data)
   function primary(): Evaluate {
@@ -97,10 +99,26 @@ export function expression(data: Data, tokens: Token[]): Evaluate {
     }
     if (token.kind !== 'word') throw new Error('无效的表达式。')
     if (cursor.accept('(')) {
+      if (token.text === 'r' || token.text === 'e') {
+        const key = cursor.name()
+        cursor.expect(')')
+        if (!options.stored) throw new Error('此命令不支持引用存储结果。')
+        const stored = options.stored, namespace = token.text
+        return obs => stored(namespace, key, obs)
+      }
       const args: Evaluate[] = []
       if (!cursor.accept(')')) {
         do { args.push(parse(1)) } while (cursor.accept(','))
         cursor.expect(')')
+      }
+      if (token.text === 'sum' && options.runningSum && args.length === 1) {
+        let lastGroup: number | undefined
+        let total = 0
+        return obs => {
+          if (lastGroup !== obs.group) { total = 0; lastGroup = obs.group }
+          total += numeric(args[0](obs)) ?? 0
+          return finite(total)
+        }
       }
       return fn(token.text, args)
     }

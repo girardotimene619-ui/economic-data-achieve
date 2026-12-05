@@ -1,7 +1,7 @@
 import { isString, numeric, timeReader, variable, type Data, type Value } from './dataset'
 import { Cursor, type Token } from './syntax'
 
-interface Term { name: string; explicit: boolean; kind: 'continuous' | 'factor'; read: (index: number) => Value }
+interface Term { source: string; name: string; explicit: boolean; kind: 'continuous' | 'factor'; read: (index: number) => Value }
 
 function factorTerm(data: Data, cursor: Cursor, temporal: ReturnType<typeof timeReader>): Term {
   const token = cursor.take()
@@ -15,9 +15,9 @@ function factorTerm(data: Data, cursor: Cursor, temporal: ReturnType<typeof time
   if (time) {
     const order = Number(time[2] || 1)
     if (!Number.isSafeInteger(order) || order < 1 || order > 100) throw new Error('时间运算符阶数超出支持范围。')
-    return { name: time[1] + (order === 1 ? '' : order) + '.' + name, kind: 'continuous', explicit: true, read: row => temporal(name, row, time[1], order) }
+    return { source: name, name: time[1] + (order === 1 ? '' : order) + '.' + name, kind: 'continuous', explicit: true, read: row => temporal(name, row, time[1], order) }
   }
-  return { name, explicit: dotted !== null, kind: dotted?.[1] === 'i' ? 'factor' : 'continuous', read: row => data.rows[row][index] }
+  return { source: name, name, explicit: dotted !== null, kind: dotted?.[1] === 'i' ? 'factor' : 'continuous', read: row => data.rows[row][index] }
 }
 
 export function designTerms(data: Data, tokens: Token[]) {

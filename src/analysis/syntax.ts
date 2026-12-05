@@ -1,4 +1,4 @@
-export type Token = { kind: 'word' | 'number' | 'string' | 'symbol'; text: string }
+export type Token = { kind: 'word' | 'number' | 'string' | 'symbol' | 'format'; text: string }
 
 const aliases: Record<string, string> = {
   des: 'describe', desc: 'describe', d: 'describe', codeb: 'codebook', l: 'list', li: 'list',
@@ -11,6 +11,7 @@ const commands = new Set([
   'sort', 'gsort', 'reshape', 'destring', 'tostring', 'encode', 'decode', 'misstable', 'summarize', 'tabstat',
   'tabulate', 'correlate', 'pwcorr', 'ttest', 'regress', 'estat', 'predict', 'test', 'lincom',
   'logit', 'probit', 'margins', 'xtreg', 'xtset', 'tsset', 'areg', 'ivregress', 'estimates', 'set', 'local', 'global',
+  'preserve', 'restore', 'collapse', 'duplicates', 'assert', 'newey', 'ranksum', 'anova', 'xtsum', 'xttest0', 'hausman', 'return', 'ereturn', 'display', 'format', 'label', 'order',
 ])
 export const commandNames = [...commands]
 export const isName = (name: string) => /^[a-zA-Z_][a-zA-Z_0-9]{0,31}$/.test(name)
@@ -27,10 +28,11 @@ export function lex(input: string): Token[] {
     if (rest.startsWith('//')) break
     const string = /^"([^"\r\n]*)"/.exec(rest)
     if (string) { tokens.push({ kind: 'string', text: string[1] }); position += string[0].length; continue }
+    const format = /^%-?\d+\.\d+[A-Za-z]+/.exec(rest)
     const word = /^[A-Za-z_][A-Za-z_0-9]*(?:\.[A-Za-z_][A-Za-z_0-9]*)*/.exec(rest)
     const number = /^(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?/.exec(rest)
     const symbol = /^(?:##|==|!=|~=|<=|>=|\(|\)|\[|\]|,|:|\/|[.+*^=#<>!~&|-])/.exec(rest)
-    const token = word ? { kind: 'word' as const, text: word[0] } :
+    const token = format ? { kind: 'format' as const, text: format[0] } : word ? { kind: 'word' as const, text: word[0] } :
       number ? { kind: 'number' as const, text: number[0] } : symbol ? { kind: 'symbol' as const, text: symbol[0] } : undefined
     if (!token) throw new Error('无法识别语法，位置 ' + (position + 1) + '。')
     position += token.text.length
