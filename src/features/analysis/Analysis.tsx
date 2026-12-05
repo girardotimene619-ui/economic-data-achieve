@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { ChartNoAxesColumnIncreasing, CircleCheck, Clipboard, Clock3, Code, Copy, Database, Download, FileSpreadsheet, Info, Laptop, Layers, Play, Table2, Terminal, Trash2, ChevronDown } from 'lucide-react'
 import { Breadcrumb, ConnectPanel } from '../../components/shell'
 import { Button, PanelTitle } from '../../components/ui'
@@ -11,6 +11,7 @@ import { renderNumber, type Result } from '../../analysis/resultFormat'
 import { commandNames } from '../../analysis/syntax'
 import './analysis.css'
 
+type HistoryEntry = Entry & { resultId: string }
 type Summary = Extract<Reply, { kind: 'load' }>['stats']
 type Status = 'idle' | 'opening' | 'loading' | 'ready' | 'running' | 'done' | 'error' | 'exporting'
 const statusText: Record<Status, string> = {
@@ -73,7 +74,9 @@ function AnalysisSession({ file, active }: { file: LocalFile; active: boolean })
   const loaded = useRef<{ sheet: string; header: string; range: string } | undefined>(undefined)
   const pendingSource = useRef<{ sheet: string; header: string; range: string } | undefined>(undefined)
   const [summary, setSummary] = useState<Summary>()
-  const [entries, setEntries] = useState<Entry[]>([])
+  const [entries, setEntries] = useState<HistoryEntry[]>([])
+  const resultScope = useId()
+  const nextResult = useRef(0)
   const [availableFiles, setAvailableFiles] = useState<string[]>([])
   const [downloadFile, setDownloadFile] = useState('')
   const [fileNotice, setFileNotice] = useState('')
@@ -136,7 +139,8 @@ function AnalysisSession({ file, active }: { file: LocalFile; active: boolean })
       } else if (data.kind === 'run') {
         setSummary(data.stats)
         setAvailableFiles(data.files)
-        setEntries(previous => [...previous, ...data.entries])
+        const batch = data.entries.map(entry => ({ ...entry, resultId: resultScope + '-' + nextResult.current++ }))
+        setEntries(previous => [...previous, ...batch])
         setStatus(data.entries.some(entry => entry.error) ? 'error' : 'done')
       } else if (data.kind === 'import-file') {
         setAvailableFiles(data.files)
@@ -155,7 +159,7 @@ function AnalysisSession({ file, active }: { file: LocalFile; active: boolean })
       if (worker.current === engine) engine.postMessage({ kind: 'open', file: selected } satisfies Request)
     }).catch(reason => { if (worker.current === engine) failed(reason instanceof Error ? reason.message : String(reason)) })
     return () => { engine.terminate(); worker.current = null; waiting.current = false }
-  }, [path])
+  }, [path, resultScope])
 
   useEffect(() => { if (results.current) results.current.scrollTop = results.current.scrollHeight }, [entries])
   useEffect(() => { if (active && status === 'ready') editor.current?.focus() }, [active, status])
@@ -169,6 +173,13 @@ function AnalysisSession({ file, active }: { file: LocalFile; active: boolean })
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   })
+
+  function locateResult(id: string) {
+    const panel = results.current
+    const target = document.getElementById(id)
+    if (!panel || !target || !panel.contains(target)) return
+    panel.scrollTop += target.getBoundingClientRect().top - panel.getBoundingClientRect().top - panel.clientTop
+  }
 
   function run() {
     if (!canRun || waiting.current) return
@@ -260,7 +271,7 @@ function AnalysisSession({ file, active }: { file: LocalFile; active: boolean })
           <PanelTitle icon={<Terminal size={16} />}>分析结果</PanelTitle>
           <div ref={results} className="analysis-scroll" role="log" aria-label="分析结果" tabIndex={0}>
             {!entries.length && <p className="muted">输入并运行命令以查看结果。</p>}
-            {entries.map((entry, i) => <article key={i}>
+            {entries.map(entry => <article key={entry.resultId} id={entry.resultId}>
               <code className="analysis-prompt">. {entry.command}</code>
               {entry.error && <p className="analysis-error">{entry.error}</p>}
               {entry.results?.map((item, j) => <OutputTable key={j} result={item} />)}
@@ -271,8 +282,9 @@ function AnalysisSession({ file, active }: { file: LocalFile; active: boolean })
           <PanelTitle icon={<Clock3 size={17} />}>历史命令</PanelTitle>
           <div className="analysis-scroll">
             <table><thead><tr><th scope="col">序号</th><th scope="col">命令</th><th scope="col"><span className="sr-only">复制</span></th></tr></thead>
-              <tbody>{entries.map((entry, i) => <tr key={i}>
-                <td>{i + 1}</td><td><code>{highlight(entry.command)}</code>{entry.error && <small className="analysis-error">执行失败</small>}</td>
+              <tbody>{entries.map((entry, i) => <tr key={entry.resultId}>
+                <td><button type="button" className="analysis-history-number" aria-label={'定位第 ' + (i + 1) + ' 条命令结果'}
+                  aria-controls={entry.resultId} onClick={() => locateResult(entry.resultId)}>{i + 1}</button></td><td><code>{highlight(entry.command)}</code>{entry.error && <small className="analysis-error">执行失败</small>}</td>
                 <td><Button variant="ghost" aria-label={'复制第 ' + (i + 1) + ' 条命令'} onClick={() => void clipboard(false, i)}>{copied === i ? <CircleCheck size={15} /> : <Copy size={15} />}</Button></td>
               </tr>)}</tbody>
             </table>
@@ -296,11 +308,13 @@ function AnalysisSession({ file, active }: { file: LocalFile; active: boolean })
           <DownloadButton disabled={!summary || busy} onExport={format => send({ kind: 'export', format }, 'exporting')} />
         </div>
         {availableFiles.length > 0 && <div className="analysis-export-buttons">
-          <select aria-label="会话数据文件" value={downloadFile} onChange={event => setDownloadFile(event.target.value)}>
-            <option value="">选择 DTA</option>
-            {availableFiles.map(name => <option key={name}>{name}</option>)}
-          </select>
-          <Button disabled={busy || !downloadFile} onClick={() => send({ kind: 'download-data', name: downloadFile }, 'exporting')}>下载 DTA</Button>
+          <Button asChild variant="active">
+            <select aria-label="会话数据文件" value={downloadFile} onChange={event => setDownloadFile(event.target.value)}>
+              <option value="">选择 DTA</option>
+              {availableFiles.map(name => <option key={name}>{name}</option>)}
+            </select>
+          </Button>
+          <Button variant="active" disabled={busy || !downloadFile} onClick={() => send({ kind: 'download-data', name: downloadFile }, 'exporting')}>下载 DTA</Button>
         </div>}
       </section>
       <section className="panel analysis-status">

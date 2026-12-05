@@ -216,6 +216,61 @@ describe('数据操作及文件事务', () => {
     expect(paths).toEqual(expect.arrayContaining(['Root Entry/external.dta', 'Root Entry/outputs/merged.dta', 'Root Entry/analysis.do']))
   })
 
+  it.each([
+    ['match', [2016, 2017, 2018], ' nogen', [3, 3, 3]],
+    ['master', [2015], '', [1]],
+    ['using', [2019], '', [2]],
+  ] as const)('merge keep(%s) 和 keepusing(v3) 使用现有工作簿数据', async (keep, years, options, codes) => {
+    const e = await book()
+    const rows = e.data.rows
+    const master = 'compat_merge_master.dta'
+    const using = 'compat_merge_using.dta'
+    ok(e, [
+      'preserve',
+      'keep v1 v2 v4',
+      'keep if inrange(v1,2015,2018)',
+      'save "' + master + '"',
+      'restore',
+      'keep v1 v3 v4-v6',
+      'keep if inrange(v1,2016,2019)',
+      'save "' + using + '"',
+      'use "' + master + '", clear',
+    ].join('\n'))
+    const command = 'merge 1:1 v1 using "' + using + '", keep(' + keep + ') keepusing(v3)' + options
+    const entries = ok(e, [command, 'count', 'describe', 'list'].join('\n'))
+    const names = ['v1', 'v2', 'v4', 'v3', ...(options ? [] : ['_merge'])]
+    expect(entries[1].results?.[0].returned?.N).toBe(years.length)
+    expect(entries[2].results?.[0].rows?.map(row => row[0])).toEqual(names)
+    expect(entries[3].results?.[0].headers).toEqual(['Obs', ...names])
+    expect(entries[3].results?.[0].rows).toHaveLength(years.length)
+    expect(e.data.rows).toEqual(years.map((year, i) => {
+      const original = rows.find(row => row[0] === year)!
+      return [
+        year, keep === 'using' ? null : original[1], keep === 'using' ? null : original[3],
+        keep === 'master' ? null : original[2], ...(options ? [] : [codes[i]]),
+      ]
+    }))
+    expect(e.replay()).toContain(command)
+  })
+
+  it('merge keepusing() 解析字段范围与通配符，并保留匹配键和基数检查', async () => {
+    const e = await csv('id,x\n1,100\n2,200')
+    const using = await csv('id,x,extra1,extra2,note,end\n1,ignored,30,31,a,11\n1,ignored,40,41,b,12\n3,ignored,50,51,c,13')
+    e.files.import('details.dta', writeDta(using.data))
+    const before = structuredClone(e.data)
+    fail(e, 'merge 1:m id using details.dta, keepusing(unknown)', '找不到变量')
+    fail(e, 'merge 1:1 id using details.dta, keepusing(extra*)', '不能唯一')
+    expect(e.data).toEqual(before)
+    ok(e, 'merge 1:m id using details.dta, keepusing(extra* note-end) keep(2 3) generate(status)')
+    expect(e.data.variables.map(v => v.name)).toEqual(['id', 'x', 'extra1', 'extra2', 'note', 'end', 'status'])
+    expect(e.data.rows).toEqual([[1, 100, 30, 31, 'a', 11, 3], [1, 100, 40, 41, 'b', 12, 3], [3, null, 50, 51, 'c', 13, 2]])
+    const other = await csv('id,kept,excluded\n1,12,1000\n3,34,2000')
+    e.files.import('lookup.dta', writeDta(other.data))
+    ok(e, 'merge m:1 id using lookup.dta, keep(match) keepusing(kept) nogen')
+    expect(col(e, 'kept')).toEqual([12, 12, 34])
+    expect(e.data.variables.some(v => v.name === 'excluded' || v.name === '_merge')).toBe(false)
+  })
+
   it('合并保留一份系统缺失键，append 类型冲突只在 force 下丢弃使用方冲突值', async () => {
     const e = await csv('id,x\n.,1\n2,2')
     const using = await csv('id,x\n.,text\n3,other')

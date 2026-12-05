@@ -1,4 +1,4 @@
-import { assertNew, compare, isString, type Data, type Value, type Variable } from './dataset'
+import { assertNew, compare, isString, varlist, type Data, type Value, type Variable } from './dataset'
 import { readDta, writeDta } from './dta'
 import { allowOptions, Cursor, type Command, type Token } from './syntax'
 
@@ -39,11 +39,12 @@ function combineType(a: Variable, b: Variable) {
   return ranks[Math.max(ranks.indexOf(a.type as typeof ranks[number]), ranks.indexOf(b.type as typeof ranks[number]))]
 }
 
-function layout(master: Data, using: Data, force = false) {
+function layout(master: Data, using: Data, force: boolean, usingFields?: Set<number>) {
   const variables = master.variables.map(v => ({ ...v }))
   const valueLabels = { ...using.valueLabels, ...master.valueLabels }
   const types = new Map(variables.map((v, i) => [v.name, i]))
-  const mapping = using.variables.map(v => {
+  const mapping = using.variables.map((v, i) => {
+    if (usingFields && !usingFields.has(i)) return -1
     const index = types.get(v.name)
     if (index === undefined) {
       const label = v.valueLabel ? valueLabels[v.valueLabel] : undefined
@@ -114,7 +115,7 @@ export class SessionFiles {
       return { data: next, lines: [key, next.rows.length + ' observations'] }
     }
     const merge = command.name === 'merge'
-    allowOptions(command, merge ? ['nogen', 'nogenerate', 'force'] : ['force'], merge ? ['keep', 'generate'] : ['generate'])
+    allowOptions(command, merge ? ['nogen', 'nogenerate', 'force'] : ['force'], merge ? ['keep', 'keepusing', 'generate'] : ['generate'])
     const masterKeys: number[] = []
     let cardinality = ''
     if (merge) {
@@ -131,7 +132,10 @@ export class SessionFiles {
       if (!masterKeys.length) throw new Error('merge 需要键变量。')
     } else args.expect('using')
     const using = readDta(this.get(path(args)))
-    const { variables, valueLabels, blank, mapping } = layout(data, using, command.options.has('force'))
+    const usingKeys = masterKeys.map(key => using.variables.findIndex(v => v.name === data.variables[key].name))
+    const keepusing = command.options.get('keepusing')
+    const usingFields = keepusing ? new Set([...usingKeys, ...varlist(using, keepusing)]) : undefined
+    const { variables, valueLabels, blank, mapping } = layout(data, using, command.options.has('force'), usingFields)
     const generate = command.options.get('generate')
     const nogen = command.options.has('nogen') || command.options.has('nogenerate')
     if (nogen && generate || command.options.has('nogen') && command.options.has('nogenerate')) {
@@ -171,7 +175,6 @@ export class SessionFiles {
       data.rows.forEach(row => emit(masterRow(row), 0))
       using.rows.forEach(row => emit(usingRow(row), 1))
     } else {
-      const usingKeys = masterKeys.map(key => using.variables.findIndex(v => v.name === data.variables[key].name))
       if (usingKeys.some(key => key >= 0 && mapping[key] < 0)) throw new Error('merge 键类型冲突，force 只适用于非键变量。')
       if (usingKeys.some(key => key < 0)) throw new Error('using 文件缺少 merge 键。')
       const keys = (rows: Data['rows'], indices: number[]) => rows.map(row => JSON.stringify(indices.map(i => row[i])))

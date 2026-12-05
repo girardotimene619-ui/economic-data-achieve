@@ -48,6 +48,8 @@
 .analysis-result td { font-variant-numeric: tabular-nums; }
 .analysis-result .analysis-number { text-align: right; white-space: nowrap; }
 .analysis-history td:first-child { text-align: center; }
+.analysis-history-number { border: 0; padding: 0; background: transparent; color: inherit; }
+.analysis-history-number:hover { color: var(--accent-strong); }
 .analysis-history td:last-child { width: 30px; padding: 0; }
 .analysis-history td .button { padding: 2px 5px; min-height: 23px; }
 .analysis-history small { display: block; }
