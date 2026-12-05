@@ -4,6 +4,7 @@ import type { ChartConfig } from '../services/metadata'
 import { makePaperTable, paperPreviewRows, type PaperTableSelection } from '../services/tabular/paperTable'
 import { searchRows, type RowSearch } from '../services/tabular/rows'
 import { makeTable, openBook, serialize, summarize, type Book, type Sheet, type Table } from '../services/tabular/table'
+import { exportPaperDocument } from '../services/tabular/word'
 
 export interface WorkerTasks {
   open: { input: File; output: string[] }
@@ -35,9 +36,7 @@ async function execute(request: Request) {
   if (request.method === 'paperTable') return makePaperTable(table, request.payload, paperPreviewRows)
   if (request.method === 'paperDocument') {
     const { selection, title } = request.payload
-    const source = table
-    const { exportPaperDocument } = await import('../services/tabular/word')
-    return exportPaperDocument(makePaperTable(source, selection), title)
+    return exportPaperDocument(makePaperTable(table, selection), title)
   }
   if (request.method === 'chartIndicators') return chartIndicators(table, request.payload)
   if (request.method === 'rows') return searchRows(table, request.payload)

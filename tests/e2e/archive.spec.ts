@@ -357,7 +357,7 @@ test('用第 4 行的横排年份绘制指标，跨越表格预览行数并导�
 test('按列生成三线表并导出包含完整数据的可编辑 Word 表格', async ({ page }) => {
   await openFixture(page)
   const rows = Array.from({ length: 24 }, (_, index) =>
-    `${index === 23 ? '最后一行' : `观测${index}`},${index === 0 ? '' : index},内部备注`)
+    `${index === 23 ? '最后 <一&行>' : `观测${index}`},${index === 0 ? '' : index},内部备注`)
   await page.evaluate(text => window.fixture.put('样本统计.csv', text), ['样本,金额,备注', ...rows].join('\n'))
   await page.getByRole('button', { name: '选择本地文件夹' }).click()
   await page.getByRole('button', { name: /^样本统计 / }).click()
@@ -376,12 +376,16 @@ test('按列生成三线表并导出包含完整数据的可编辑 Word 表格',
   const download = await downloadPromise
   expect(download.suggestedFilename()).toBe('样本统计.docx')
   const archive = CFB.read(await readFile(await download.path()), { type: 'buffer' })
+  expect(archive.FullPaths).toEqual(expect.arrayContaining([
+    expect.stringMatching(/\/\[Content_Types\]\.xml$/),
+    expect.stringMatching(/\/_rels\/\.rels$/),
+  ]))
   const index = archive.FullPaths.findIndex((path: string) => path.endsWith('/word/document.xml'))
   expect(index).toBeGreaterThan(0)
   const xml = Buffer.from(archive.FileIndex[index].content).toString('utf8')
   expect(xml).toContain('<w:tbl>')
   expect(xml).toContain('<w:tblHeader')
-  expect(xml).toContain('最后一行')
+  expect(xml).toContain('最后 &lt;一&amp;行&gt;')
   expect(xml).not.toContain('内部备注')
   const borders = xml.match(/<w:tblBorders>(.*?)<\/w:tblBorders>/)?.[1] ?? ''
   expect(borders).toMatch(/<w:top w:val="single"/)
