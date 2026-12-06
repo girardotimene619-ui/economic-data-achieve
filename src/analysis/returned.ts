@@ -1,4 +1,4 @@
-import type { Data, Value } from './dataset'
+import { compare, type Data, type Value } from './dataset'
 import type { Model } from './models'
 
 export type Stored = Record<string, Value>
@@ -26,6 +26,8 @@ export function estimationResults(model?: Model): Stored {
     ...(ll0 === undefined ? {} : { ll_0: ll0, r2_p: scalar(r2) }),
     ...(panel && method === 'xtreg' ? { N_g: panel.groups, sigma_u: panel.sigmaU, sigma_e: panel.sigmaE,
       rho: panel.rho, r2_w: scalar(panel.within), r2_b: scalar(panel.between), r2_o: scalar(panel.overall) } : {}),
+    ...(model.responseModel ? { df_r: model.responseModel.dfResidual, deviance: model.responseModel.deviance,
+      dispersion: model.responseModel.scale, phi: model.responseModel.scale, pearson: model.responseModel.pearson } : {}),
     ...(p === null ? {} : { p }),
     ...(clusters === undefined ? {} : { N_clust: clusters }),
     ...(model.clusterVariable === undefined ? {} : { clustvar: model.clusterVariable, vcetype: 'Robust' }),
@@ -36,16 +38,23 @@ export function estimationResults(model?: Model): Stored {
 /** Model callbacks use the estimation snapshot. They remain safe when only
  * metadata or other variables changed and the required rows are still aligned.
  */
-export function sameEstimationData(data: Data, model: Model) {
+export function modelRowMapping(data: Data, model: Model, allowReorder = false) {
   const original = model.data
-  if (data === original) return true
-  if (data.observationOrder !== original.observationOrder || data.rows.length !== original.rows.length || JSON.stringify(data.time) !== JSON.stringify(original.time)) return false
+  if (data.observationOrder !== original.observationOrder || data.rows.length !== original.rows.length ||
+      JSON.stringify(data.time) !== JSON.stringify(original.time)) return undefined
+  const indices = new Map(original.rows.map((_, index) => [original.observationIds?.[index] ?? index, index]))
+  const rows = data.rows.map((_, index) => indices.get(data.observationIds?.[index] ?? index) ?? -1)
+  if (rows.includes(-1)) return undefined
+  if (!allowReorder && rows.some((before, after) => before !== after)) return undefined
+  if (data === original) return rows
   const names = model.dependencies ?? original.variables.map(variable => variable.name)
-  const mapping = names.map(name => {
+  const valid = names.every(name => {
     const before = original.variables.findIndex(variable => variable.name === name)
     const after = data.variables.findIndex(variable => variable.name === name)
-    return [before, after]
+    return before !== -1 && after !== -1 && original.variables[before].type === data.variables[after].type &&
+      rows.every((oldIndex, newIndex) => compare(original.rows[oldIndex][before], data.rows[newIndex][after]) === 0)
   })
-  return mapping.every(([before, after]) => after !== -1 && original.variables[before].type === data.variables[after].type &&
-    original.rows.every((row, i) => row[before] === data.rows[i][after]))
+  return valid ? rows : undefined
 }
+
+export const sameEstimationData = (data: Data, model: Model) => modelRowMapping(data, model) !== undefined

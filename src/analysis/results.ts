@@ -3,7 +3,11 @@ import betainc from '@stdlib/math-base-special-betainc'
 import gammainc from '@stdlib/math-base-special-gammainc'
 
 export { renderNumber, textResult, type Result } from './resultFormat'
-export const normalCdf = (x: number) => jStat.normal.cdf(x, 0, 1)
+export const normalCdf = (x: number) => {
+  if (!Number.isFinite(x)) return x === Infinity ? 1 : x === -Infinity ? 0 : NaN
+  const tail = x === 0 ? .5 : .5 * gammainc(x * x / 2, .5, true, true)
+  return x <= 0 ? tail : 1 - tail
+}
 export const normalDensity = (x: number) => Math.exp(-x * x / 2) / Math.sqrt(2 * Math.PI)
 export const chisqTail = (x: number, df: number) => gammainc(x / 2, df / 2, true, true)
 export const tTail = (t: number, df: number) => betainc(df / (df + t * t), df / 2, .5)

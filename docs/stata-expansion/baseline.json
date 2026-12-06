@@ -1,0 +1,2557 @@
+{
+  "counts": {
+    "FAIL": 36,
+    "PASS": 52,
+    "UNIMPLEMENTED": 97,
+    "BLOCKED": 55
+  },
+  "outcomes": {
+    "T001": {
+      "status": "FAIL",
+      "observed_errors": [],
+      "checks": 3,
+      "problems": [
+        {
+          "path": "actual.error",
+          "expected": "delta",
+          "actual": ""
+        },
+        "probe.lines 无可比证据 'lines'"
+      ],
+      "submitted": true
+    },
+    "T002": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 2,
+      "problems": [],
+      "submitted": true
+    },
+    "T003": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T004": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T005": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T006": {
+      "status": "FAIL",
+      "observed_errors": [
+        "找不到变量或标量 S2.x。"
+      ],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T007": {
+      "status": "FAIL",
+      "observed_errors": [
+        "找不到变量或标量 LD.x。"
+      ],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T008": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T009": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 2,
+      "problems": [],
+      "submitted": true
+    },
+    "T010": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T011": {
+      "status": "UNIMPLEMENTED",
+      "observed_errors": [
+        "不支持的函数或参数数量：daily()。"
+      ],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T012": {
+      "status": "UNIMPLEMENTED",
+      "observed_errors": [
+        "不支持的函数或参数数量：date()。"
+      ],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T013": {
+      "status": "UNIMPLEMENTED",
+      "observed_errors": [
+        "不支持的函数或参数数量：mdy()。"
+      ],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T014": {
+      "status": "UNIMPLEMENTED",
+      "observed_errors": [
+        "不支持的函数或参数数量：mdy()。"
+      ],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T015": {
+      "status": "UNIMPLEMENTED",
+      "observed_errors": [
+        "不支持的函数或参数数量：ym()。"
+      ],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T016": {
+      "status": "UNIMPLEMENTED",
+      "observed_errors": [
+        "不支持的函数或参数数量：yq()。"
+      ],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T017": {
+      "status": "UNIMPLEMENTED",
+      "observed_errors": [
+        "不支持的函数或参数数量：dofm()。"
+      ],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T018": {
+      "status": "UNIMPLEMENTED",
+      "observed_errors": [
+        "不支持的函数或参数数量：mofd()。"
+      ],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T019": {
+      "status": "UNIMPLEMENTED",
+      "observed_errors": [
+        "不支持的函数或参数数量：qofd()。"
+      ],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T020": {
+      "status": "UNIMPLEMENTED",
+      "observed_errors": [
+        "无法识别语法，位置 9。"
+      ],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T021": {
+      "status": "UNIMPLEMENTED",
+      "observed_errors": [
+        "不支持或意外的参数 a。"
+      ],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T022": {
+      "status": "BLOCKED",
+      "observed_errors": [
+        "不支持或意外的参数 z。"
+      ],
+      "checks": 1,
+      "problems": [
+        "依赖 T021"
+      ],
+      "submitted": true
+    },
+    "T023": {
+      "status": "BLOCKED",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [
+        "依赖 T021、T022"
+      ],
+      "submitted": true
+    },
+    "T024": {
+      "status": "BLOCKED",
+      "observed_errors": [
+        "不支持或意外的参数 a。"
+      ],
+      "checks": 1,
+      "problems": [
+        "依赖 T021、T022"
+      ],
+      "submitted": true
+    },
+    "T025": {
+      "status": "BLOCKED",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [
+        "依赖 T021、T022"
+      ],
+      "submitted": true
+    },
+    "T026": {
+      "status": "BLOCKED",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [
+        "依赖 T021、T022"
+      ],
+      "submitted": true
+    },
+    "T027": {
+      "status": "BLOCKED",
+      "observed_errors": [
+        "预期 )。"
+      ],
+      "checks": 1,
+      "problems": [
+        "依赖 T021、T022"
+      ],
+      "submitted": true
+    },
+    "T028": {
+      "status": "BLOCKED",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [
+        "依赖 T021、T022"
+      ],
+      "submitted": true
+    },
+    "T029": {
+      "status": "BLOCKED",
+      "observed_errors": [
+        "不支持或参数形式无效的选项 mfirst。"
+      ],
+      "checks": 2,
+      "problems": [
+        "依赖 T021、T022"
+      ],
+      "submitted": true
+    },
+    "T030": {
+      "status": "BLOCKED",
+      "observed_errors": [],
+      "checks": 2,
+      "problems": [
+        "依赖 T029"
+      ],
+      "submitted": true
+    },
+    "T031": {
+      "status": "BLOCKED",
+      "observed_errors": [],
+      "checks": 2,
+      "problems": [
+        "依赖 T030"
+      ],
+      "submitted": true
+    },
+    "T032": {
+      "status": "UNIMPLEMENTED",
+      "observed_errors": [
+        "不支持的函数或参数数量：substr()。"
+      ],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T033": {
+      "status": "UNIMPLEMENTED",
+      "observed_errors": [
+        "不支持的函数或参数数量：strpos()。"
+      ],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T034": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T035": {
+      "status": "UNIMPLEMENTED",
+      "observed_errors": [
+        "不支持的函数或参数数量：subinstr()。"
+      ],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T036": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T037": {
+      "status": "UNIMPLEMENTED",
+      "observed_errors": [
+        "不支持的函数或参数数量：usubstr()。"
+      ],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T038": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T039": {
+      "status": "UNIMPLEMENTED",
+      "observed_errors": [
+        "不支持的函数或参数数量：string()。"
+      ],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T040": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T041": {
+      "status": "UNIMPLEMENTED",
+      "observed_errors": [
+        "不支持或意外的参数 x。"
+      ],
+      "checks": 3,
+      "problems": [],
+      "submitted": true
+    },
+    "T042": {
+      "status": "UNIMPLEMENTED",
+      "observed_errors": [
+        "use 当前不支持 if 或 in。"
+      ],
+      "checks": 3,
+      "problems": [],
+      "submitted": true
+    },
+    "T043": {
+      "status": "BLOCKED",
+      "observed_errors": [
+        "找不到变量 using。"
+      ],
+      "checks": 2,
+      "problems": [
+        "依赖 T042"
+      ],
+      "submitted": true
+    },
+    "T044": {
+      "status": "UNIMPLEMENTED",
+      "observed_errors": [
+        "不支持或参数形式无效的选项 update。"
+      ],
+      "checks": 3,
+      "problems": [],
+      "submitted": true
+    },
+    "T045": {
+      "status": "UNIMPLEMENTED",
+      "observed_errors": [
+        "不支持或参数形式无效的选项 update。"
+      ],
+      "checks": 3,
+      "problems": [],
+      "submitted": true
+    },
+    "T046": {
+      "status": "FAIL",
+      "observed_errors": [
+        "不支持或参数形式无效的选项 assert。"
+      ],
+      "checks": 3,
+      "problems": [
+        {
+          "path": "actual.error",
+          "expected": "断言失败",
+          "actual": "不支持或参数形式无效的选项 assert。"
+        },
+        {
+          "path": "probe.column:id",
+          "expected": [
+            1,
+            2,
+            3,
+            4,
+            5
+          ],
+          "actual": [
+            1,
+            2,
+            3,
+            4
+          ]
+        },
+        "probe.column:_merge 无可比证据 '_merge' is not in list"
+      ],
+      "submitted": true
+    },
+    "T047": {
+      "status": "UNIMPLEMENTED",
+      "observed_errors": [
+        "不支持或参数形式无效的选项 update。"
+      ],
+      "checks": 3,
+      "problems": [],
+      "submitted": true
+    },
+    "T048": {
+      "status": "UNIMPLEMENTED",
+      "observed_errors": [
+        "不支持或意外的参数 B.dta。"
+      ],
+      "checks": 4,
+      "problems": [],
+      "submitted": true
+    },
+    "T049": {
+      "status": "UNIMPLEMENTED",
+      "observed_errors": [
+        "不支持或参数形式无效的选项 keep。"
+      ],
+      "checks": 4,
+      "problems": [],
+      "submitted": true
+    },
+    "T050": {
+      "status": "FAIL",
+      "observed_errors": [
+        "label 支持 variable、define、values、dir、list 和 drop。"
+      ],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T051": {
+      "status": "FAIL",
+      "observed_errors": [
+        "label 支持 variable、define、values、dir、list 和 drop。"
+      ],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T052": {
+      "status": "BLOCKED",
+      "observed_errors": [],
+      "checks": 2,
+      "problems": [
+        "依赖 T051"
+      ],
+      "submitted": true
+    },
+    "T053": {
+      "status": "BLOCKED",
+      "observed_errors": [],
+      "checks": 2,
+      "problems": [
+        "依赖 T052"
+      ],
+      "submitted": true
+    },
+    "T054": {
+      "status": "FAIL",
+      "observed_errors": [
+        "预期 )。"
+      ],
+      "checks": 3,
+      "problems": [],
+      "submitted": true
+    },
+    "T055": {
+      "status": "BLOCKED",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [
+        "依赖 T054"
+      ],
+      "submitted": true
+    },
+    "T056": {
+      "status": "BLOCKED",
+      "observed_errors": [],
+      "checks": 3,
+      "problems": [
+        "依赖 T055"
+      ],
+      "submitted": true
+    },
+    "T057": {
+      "status": "BLOCKED",
+      "observed_errors": [],
+      "checks": 5,
+      "problems": [
+        "依赖 T050、T053、T054、T056"
+      ],
+      "submitted": true
+    },
+    "T058": {
+      "status": "BLOCKED",
+      "observed_errors": [],
+      "checks": 4,
+      "problems": [
+        "依赖 T057"
+      ],
+      "submitted": true
+    },
+    "T059": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T060": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T061": {
+      "status": "FAIL",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [
+        {
+          "path": "actual.numeric",
+          "expected": 8.333333333333334,
+          "actual": 2
+        }
+      ],
+      "submitted": true
+    },
+    "T062": {
+      "status": "UNIMPLEMENTED",
+      "observed_errors": [
+        "当前不支持或没有结果 r(mu_2)。"
+      ],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T063": {
+      "status": "FAIL",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [
+        {
+          "path": "actual.numeric",
+          "expected": 4.041451884327381,
+          "actual": 1
+        }
+      ],
+      "submitted": true
+    },
+    "T064": {
+      "status": "UNIMPLEMENTED",
+      "observed_errors": [
+        "当前不支持或没有结果 r(sd_2)。"
+      ],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T065": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T066": {
+      "status": "UNIMPLEMENTED",
+      "observed_errors": [
+        "当前不支持或没有结果 r(N_2)。"
+      ],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T067": {
+      "status": "FAIL",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [
+        {
+          "path": "actual.numeric",
+          "expected": {
+            "mu_1": 8.333333333333334,
+            "mu_2": 6.333333333333333,
+            "sd_1": 4.041451884327381,
+            "sd_2": 4.509249752822894,
+            "N_1": 3,
+            "N_2": 3,
+            "mu_diff": 2.0,
+            "sd_diff": 1.0,
+            "t": 3.464101615137755,
+            "p": 0.07417990022744854,
+            "df_t": 2,
+            "level": 95,
+            "lb_1": -1.7061897027487447,
+            "ub_1": 18.372856369415413,
+            "lb_2": -4.868264029354873,
+            "ub_2": 17.53493069602154,
+            "lb_diff": -0.48413771175033027,
+            "ub_diff": 4.48413771175033,
+            "se": 0.5773502691896258,
+            "se_1": 2.3333333333333335,
+            "se_2": 2.6034165586355518,
+            "p_l": 0.9629100498862757,
+            "p_u": 0.03708995011372427
+          },
+          "actual": {
+            "N_1": 3,
+            "mu_1": 2,
+            "sd_1": 1,
+            "se": 0.5773502691896257,
+            "t": 3.464101615137755,
+            "df_t": 2,
+            "p": 0.07417990022744854,
+            "p_l": 0.9629100498862757,
+            "p_u": 0.03708995011372427
+          }
+        }
+      ],
+      "submitted": true
+    },
+    "T068": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 2,
+      "problems": [],
+      "submitted": true
+    },
+    "T069": {
+      "status": "UNIMPLEMENTED",
+      "observed_errors": [
+        "不支持或参数形式无效的选项 bonferroni。"
+      ],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T070": {
+      "status": "UNIMPLEMENTED",
+      "observed_errors": [
+        "当前兼容范围不支持命令 prtest。"
+      ],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T071": {
+      "status": "UNIMPLEMENTED",
+      "observed_errors": [
+        "当前兼容范围不支持命令 prtest。"
+      ],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T072": {
+      "status": "UNIMPLEMENTED",
+      "observed_errors": [
+        "当前兼容范围不支持命令 spearman。"
+      ],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T073": {
+      "status": "UNIMPLEMENTED",
+      "observed_errors": [
+        "当前兼容范围不支持命令 spearman。"
+      ],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T074": {
+      "status": "UNIMPLEMENTED",
+      "observed_errors": [
+        "当前兼容范围不支持命令 ktau。"
+      ],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T075": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 4,
+      "problems": [],
+      "submitted": true
+    },
+    "T076": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 3,
+      "problems": [],
+      "submitted": true
+    },
+    "T077": {
+      "status": "UNIMPLEMENTED",
+      "observed_errors": [
+        "不支持或参数形式无效的选项 covariance。"
+      ],
+      "checks": 2,
+      "problems": [],
+      "submitted": true
+    },
+    "T078": {
+      "status": "UNIMPLEMENTED",
+      "observed_errors": [
+        "不支持或参数形式无效的选项 bonferroni。"
+      ],
+      "checks": 2,
+      "problems": [],
+      "submitted": true
+    },
+    "T079": {
+      "status": "UNIMPLEMENTED",
+      "observed_errors": [
+        "不支持或参数形式无效的选项 sidak。"
+      ],
+      "checks": 2,
+      "problems": [],
+      "submitted": true
+    },
+    "T080": {
+      "status": "UNIMPLEMENTED",
+      "observed_errors": [
+        "当前兼容范围不支持命令 signrank。"
+      ],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T081": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 14,
+      "problems": [],
+      "submitted": true
+    },
+    "T082": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 14,
+      "problems": [],
+      "submitted": true
+    },
+    "T083": {
+      "status": "FAIL",
+      "observed_errors": [
+        "当前 regress 支持 aweight 与 fweight。"
+      ],
+      "checks": 14,
+      "problems": [],
+      "submitted": true
+    },
+    "T084": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 14,
+      "problems": [],
+      "submitted": true
+    },
+    "T085": {
+      "status": "FAIL",
+      "observed_errors": [],
+      "checks": 2,
+      "problems": [
+        "probe.numeric.columnNames 无可比证据 'numeric'"
+      ],
+      "submitted": true
+    },
+    "T086": {
+      "status": "FAIL",
+      "observed_errors": [],
+      "checks": 3,
+      "problems": [
+        "probe.numeric.rowNames 无可比证据 'numeric'",
+        "probe.numeric.columnNames 无可比证据 'numeric'"
+      ],
+      "submitted": true
+    },
+    "T087": {
+      "status": "BLOCKED",
+      "observed_errors": [
+        "类型不匹配，表达式需要数值。"
+      ],
+      "checks": 1,
+      "problems": [
+        "依赖 T086"
+      ],
+      "submitted": true
+    },
+    "T088": {
+      "status": "BLOCKED",
+      "observed_errors": [
+        "类型不匹配，表达式需要数值。"
+      ],
+      "checks": 1,
+      "problems": [
+        "依赖 T085"
+      ],
+      "submitted": true
+    },
+    "T089": {
+      "status": "BLOCKED",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [
+        "依赖 T085"
+      ],
+      "submitted": true
+    },
+    "T090": {
+      "status": "FAIL",
+      "observed_errors": [
+        "需要当前模型的系数名。"
+      ],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T091": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 14,
+      "problems": [],
+      "submitted": true
+    },
+    "T092": {
+      "status": "UNIMPLEMENTED",
+      "observed_errors": [
+        "当前兼容范围不支持命令 testparm。"
+      ],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T093": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 15,
+      "problems": [],
+      "submitted": true
+    },
+    "T094": {
+      "status": "UNIMPLEMENTED",
+      "observed_errors": [
+        "当前仅支持无省略项模型的 e(b)。"
+      ],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T095": {
+      "status": "UNIMPLEMENTED",
+      "observed_errors": [
+        "当前仅支持无省略项模型的 e(V)。"
+      ],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T096": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T097": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T098": {
+      "status": "FAIL",
+      "observed_errors": [
+        "当前工作数据无法安全重建 e(sample)。"
+      ],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T099": {
+      "status": "FAIL",
+      "observed_errors": [
+        "工作数据在模型估计后已更改，请重新估计后再预测。"
+      ],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T100": {
+      "status": "FAIL",
+      "observed_errors": [
+        "当前工作数据无法安全重建 e(sample)。"
+      ],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T101": {
+      "status": "UNIMPLEMENTED",
+      "observed_errors": [
+        "不支持或参数形式无效的选项 vce。"
+      ],
+      "checks": 13,
+      "problems": [],
+      "submitted": true
+    },
+    "T102": {
+      "status": "UNIMPLEMENTED",
+      "observed_errors": [
+        "不支持或参数形式无效的选项 vce。"
+      ],
+      "checks": 14,
+      "problems": [],
+      "submitted": true
+    },
+    "T103": {
+      "status": "UNIMPLEMENTED",
+      "observed_errors": [
+        "不支持或参数形式无效的选项 vce。"
+      ],
+      "checks": 13,
+      "problems": [],
+      "submitted": true
+    },
+    "T104": {
+      "status": "UNIMPLEMENTED",
+      "observed_errors": [
+        "不支持或参数形式无效的选项 vce。"
+      ],
+      "checks": 14,
+      "problems": [],
+      "submitted": true
+    },
+    "T105": {
+      "status": "UNIMPLEMENTED",
+      "observed_errors": [
+        "logit 的加权估计暂未支持。"
+      ],
+      "checks": 13,
+      "problems": [],
+      "submitted": true
+    },
+    "T106": {
+      "status": "UNIMPLEMENTED",
+      "observed_errors": [
+        "probit 的加权估计暂未支持。"
+      ],
+      "checks": 13,
+      "problems": [],
+      "submitted": true
+    },
+    "T107": {
+      "status": "UNIMPLEMENTED",
+      "observed_errors": [
+        "当前兼容范围不支持命令 logistic。"
+      ],
+      "checks": 14,
+      "problems": [],
+      "submitted": true
+    },
+    "T108": {
+      "status": "UNIMPLEMENTED",
+      "observed_errors": [
+        "不支持或参数形式无效的选项 or。"
+      ],
+      "checks": 14,
+      "problems": [],
+      "submitted": true
+    },
+    "T109": {
+      "status": "BLOCKED",
+      "observed_errors": [
+        "请先运行支持的模型估计。"
+      ],
+      "checks": 1,
+      "problems": [
+        "依赖 T108"
+      ],
+      "submitted": true
+    },
+    "T110": {
+      "status": "BLOCKED",
+      "observed_errors": [
+        "请先运行支持的模型估计。"
+      ],
+      "checks": 1,
+      "problems": [
+        "依赖 T108"
+      ],
+      "submitted": true
+    },
+    "T111": {
+      "status": "BLOCKED",
+      "observed_errors": [
+        "请先运行支持的模型估计。"
+      ],
+      "checks": 1,
+      "problems": [
+        "依赖 T108"
+      ],
+      "submitted": true
+    },
+    "T112": {
+      "status": "BLOCKED",
+      "observed_errors": [
+        "请先运行支持的模型估计。"
+      ],
+      "checks": 1,
+      "problems": [
+        "依赖 T108"
+      ],
+      "submitted": true
+    },
+    "T113": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T114": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T115": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T116": {
+      "status": "UNIMPLEMENTED",
+      "observed_errors": [
+        "不支持或参数形式无效的选项 atmeans。"
+      ],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T117": {
+      "status": "FAIL",
+      "observed_errors": [
+        "at() 需要有限的数值。"
+      ],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T118": {
+      "status": "UNIMPLEMENTED",
+      "observed_errors": [
+        "不支持或参数形式无效的选项 over。"
+      ],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T119": {
+      "status": "UNIMPLEMENTED",
+      "observed_errors": [
+        "不支持或参数形式无效的选项 atmeans。"
+      ],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T120": {
+      "status": "UNIMPLEMENTED",
+      "observed_errors": [
+        "不支持或参数形式无效的选项 predict。"
+      ],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T121": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T122": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T123": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T124": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T125": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T126": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T127": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T128": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T129": {
+      "status": "UNIMPLEMENTED",
+      "observed_errors": [
+        "不支持或参数形式无效的选项 over。"
+      ],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T130": {
+      "status": "UNIMPLEMENTED",
+      "observed_errors": [
+        "不支持或参数形式无效的选项 pwcompare。"
+      ],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T131": {
+      "status": "FAIL",
+      "observed_errors": [
+        "at() 需要有限的数值。"
+      ],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T132": {
+      "status": "UNIMPLEMENTED",
+      "observed_errors": [
+        "margins 当前不支持 if 或 in。"
+      ],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T133": {
+      "status": "UNIMPLEMENTED",
+      "observed_errors": [
+        "不支持或参数形式无效的选项 over。"
+      ],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T134": {
+      "status": "UNIMPLEMENTED",
+      "observed_errors": [
+        "不支持或参数形式无效的选项 predict。"
+      ],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T135": {
+      "status": "UNIMPLEMENTED",
+      "observed_errors": [
+        "不支持或参数形式无效的选项 post。"
+      ],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T136": {
+      "status": "BLOCKED",
+      "observed_errors": [],
+      "checks": 2,
+      "problems": [
+        "依赖 T135"
+      ],
+      "submitted": true
+    },
+    "T137": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T138": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T139": {
+      "status": "UNIMPLEMENTED",
+      "observed_errors": [
+        "当前兼容范围不支持命令 marginsplot。"
+      ],
+      "checks": 2,
+      "problems": [],
+      "submitted": true
+    },
+    "T140": {
+      "status": "FAIL",
+      "observed_errors": [
+        "命令限定顺序应为 if、in、权重、选项。"
+      ],
+      "checks": 2,
+      "problems": [
+        "probe.numeric 无可比证据 'probe'"
+      ],
+      "submitted": true
+    },
+    "T141": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 11,
+      "problems": [],
+      "submitted": true
+    },
+    "T142": {
+      "status": "FAIL",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [
+        {
+          "path": "actual.numeric",
+          "expected": {
+            "single": [
+              [
+                0.931820341176911,
+                0.9215933923534477,
+                0.9317992169070259,
+                136.62588237979028,
+                2,
+                20,
+                2.177176376160356e-12
+              ]
+            ],
+            "coefficients": [
+              [
+                0.34326923076923116
+              ],
+              [
+                0.8548076923076926
+              ],
+              [
+                0.5983333333333332
+              ],
+              [
+                1.0634615384615378
+              ]
+            ],
+            "instrumentNames": [
+              "c",
+              "z1",
+              "z2",
+              "_cons"
+            ],
+            "mineig": 136.6258823797902
+          },
+          "actual": {
+            "single": [
+              [
+                0.931820341176911,
+                0.9215933923534477,
+                0.9317992169070259,
+                136.62588237979014,
+                2,
+                20,
+                2.1771763761603782e-12
+              ]
+            ],
+            "multi": [],
+            "mineig": 136.62588237979008
+          }
+        }
+      ],
+      "submitted": true
+    },
+    "T143": {
+      "status": "FAIL",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [
+        {
+          "path": "actual.numeric",
+          "expected": {
+            "single": [
+              [
+                0.931820341176911,
+                0.9215933923534477,
+                0.9317992169070259,
+                136.62588237979028,
+                2,
+                20,
+                2.177176376160356e-12
+              ]
+            ],
+            "coefficients": [
+              [
+                0.34326923076923116
+              ],
+              [
+                0.8548076923076926
+              ],
+              [
+                0.5983333333333332
+              ],
+              [
+                1.0634615384615378
+              ]
+            ],
+            "instrumentNames": [
+              "c",
+              "z1",
+              "z2",
+              "_cons"
+            ],
+            "multi": [
+              [
+                0.9317992169070259,
+                0.9253039042315045
+              ]
+            ],
+            "mineig": 136.6258823797902
+          },
+          "actual": {
+            "single": [
+              [
+                0.931820341176911,
+                0.9215933923534477,
+                0.9317992169070259,
+                136.62588237979014,
+                2,
+                20,
+                2.1771763761603782e-12
+              ]
+            ],
+            "multi": [
+              [
+                0.9317992169070259,
+                0.9253039042315045
+              ]
+            ],
+            "mineig": 136.62588237979008
+          }
+        }
+      ],
+      "submitted": true
+    },
+    "T144": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T145": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T146": {
+      "status": "UNIMPLEMENTED",
+      "observed_errors": [
+        "不支持的回归诊断：estat overid。"
+      ],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T147": {
+      "status": "UNIMPLEMENTED",
+      "observed_errors": [
+        "不支持的回归诊断：estat endogenous。"
+      ],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T148": {
+      "status": "FAIL",
+      "observed_errors": [],
+      "checks": 2,
+      "problems": [
+        "probe.numeric.columnNames 无可比证据 'numeric'"
+      ],
+      "submitted": true
+    },
+    "T149": {
+      "status": "FAIL",
+      "observed_errors": [],
+      "checks": 2,
+      "problems": [
+        "probe.numeric.rowNames 无可比证据 'numeric'"
+      ],
+      "submitted": true
+    },
+    "T150": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 12,
+      "problems": [],
+      "submitted": true
+    },
+    "T151": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 12,
+      "problems": [],
+      "submitted": true
+    },
+    "T152": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 11,
+      "problems": [],
+      "submitted": true
+    },
+    "T153": {
+      "status": "FAIL",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [
+        {
+          "path": "actual.numeric",
+          "expected": {
+            "single": [
+              [
+                0.931820341176911,
+                0.9215933923534477,
+                0.9317992169070259,
+                179.15540977935473,
+                2,
+                20,
+                1.705345325944623e-13
+              ]
+            ],
+            "coefficients": [
+              [
+                0.34326923076923116
+              ],
+              [
+                0.8548076923076926
+              ],
+              [
+                0.5983333333333332
+              ],
+              [
+                1.0634615384615378
+              ]
+            ],
+            "instrumentNames": [
+              "c",
+              "z1",
+              "z2",
+              "_cons"
+            ]
+          },
+          "actual": {
+            "single": [
+              [
+                0.931820341176911,
+                0.9215933923534477,
+                0.9317992169070259,
+                179.15540977935424,
+                2,
+                20,
+                1.7053453259446677e-13
+              ]
+            ],
+            "multi": []
+          }
+        }
+      ],
+      "submitted": true
+    },
+    "T154": {
+      "status": "FAIL",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [
+        {
+          "path": "actual.numeric",
+          "expected": {
+            "single": [
+              [
+                0.931820341176911,
+                0.9215933923534477,
+                0.9317992169070259,
+                179.15540977935473,
+                2,
+                20,
+                1.705345325944623e-13
+              ]
+            ],
+            "coefficients": [
+              [
+                0.34326923076923116
+              ],
+              [
+                0.8548076923076926
+              ],
+              [
+                0.5983333333333332
+              ],
+              [
+                1.0634615384615378
+              ]
+            ],
+            "instrumentNames": [
+              "c",
+              "z1",
+              "z2",
+              "_cons"
+            ],
+            "mineig": 136.6258823797902
+          },
+          "actual": {
+            "single": [
+              [
+                0.931820341176911,
+                0.9215933923534477,
+                0.9317992169070259,
+                179.15540977935424,
+                2,
+                20,
+                1.7053453259446677e-13
+              ]
+            ],
+            "multi": [],
+            "mineig": 136.62588237979008
+          }
+        }
+      ],
+      "submitted": true
+    },
+    "T155": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 12,
+      "problems": [],
+      "submitted": true
+    },
+    "T156": {
+      "status": "FAIL",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [
+        {
+          "path": "actual.numeric",
+          "expected": {
+            "single": [
+              [
+                0.931820341176911,
+                0.9215933923534477,
+                0.9317992169070259,
+                312.93637607137504,
+                2,
+                5,
+                5.592044066137222e-06
+              ]
+            ],
+            "coefficients": [
+              [
+                0.34326923076923116
+              ],
+              [
+                0.8548076923076926
+              ],
+              [
+                0.5983333333333332
+              ],
+              [
+                1.0634615384615378
+              ]
+            ],
+            "instrumentNames": [
+              "c",
+              "z1",
+              "z2",
+              "_cons"
+            ]
+          },
+          "actual": {
+            "single": [
+              [
+                0.931820341176911,
+                0.9215933923534477,
+                0.9317992169070259,
+                312.93637607137333,
+                2,
+                5,
+                5.5920440661372985e-06
+              ]
+            ],
+            "multi": []
+          }
+        }
+      ],
+      "submitted": true
+    },
+    "T157": {
+      "status": "UNIMPLEMENTED",
+      "observed_errors": [
+        "ivregress 的 small 与聚类组合暂未验证。"
+      ],
+      "checks": 13,
+      "problems": [],
+      "submitted": true
+    },
+    "T158": {
+      "status": "FAIL",
+      "observed_errors": [
+        "不支持的回归诊断：estat overid。"
+      ],
+      "checks": 1,
+      "problems": [
+        {
+          "path": "actual.error",
+          "expected": "恰好识别",
+          "actual": "不支持的回归诊断：estat overid。"
+        }
+      ],
+      "submitted": true
+    },
+    "T159": {
+      "status": "FAIL",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [
+        {
+          "path": "actual.numeric",
+          "expected": {
+            "single": [
+              [
+                0.9190416529359374,
+                0.9062587560310854,
+                0.9186096596254407,
+                107.22146788280891,
+                2,
+                19,
+                4.4713865354341254e-11
+              ]
+            ],
+            "coefficients": [
+              [
+                0.34894839549002304
+              ],
+              [
+                0.8570793581960108
+              ],
+              [
+                0.6012864989881472
+              ],
+              [
+                1.0570251517779725
+              ]
+            ],
+            "instrumentNames": [
+              "c",
+              "z1",
+              "z2",
+              "_cons"
+            ],
+            "mineig": 107.22146788280881
+          },
+          "actual": {
+            "single": [
+              [
+                0.9190416529359373,
+                0.9062587560310853,
+                0.9186096596254406,
+                107.22146788280868,
+                2,
+                19,
+                4.471386535434212e-11
+              ]
+            ],
+            "multi": [],
+            "mineig": 107.22146788280897
+          }
+        }
+      ],
+      "submitted": true
+    },
+    "T160": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T161": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 12,
+      "problems": [],
+      "submitted": true
+    },
+    "T162": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 12,
+      "problems": [],
+      "submitted": true
+    },
+    "T163": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 12,
+      "problems": [],
+      "submitted": true
+    },
+    "T164": {
+      "status": "FAIL",
+      "observed_errors": [
+        "当前聚类方差要求每个面板或吸收组完全位于同一聚类中。"
+      ],
+      "checks": 3,
+      "problems": [
+        "probe.numeric 无可比证据 list index out of range"
+      ],
+      "submitted": true
+    },
+    "T165": {
+      "status": "UNIMPLEMENTED",
+      "observed_errors": [
+        "此模型不支持该 vce()。"
+      ],
+      "checks": 11,
+      "problems": [],
+      "submitted": true
+    },
+    "T166": {
+      "status": "BLOCKED",
+      "observed_errors": [
+        "不支持或参数形式无效的选项 ue。"
+      ],
+      "checks": 1,
+      "problems": [
+        "依赖 T165"
+      ],
+      "submitted": true
+    },
+    "T167": {
+      "status": "BLOCKED",
+      "observed_errors": [
+        "不支持或参数形式无效的选项 u。"
+      ],
+      "checks": 1,
+      "problems": [
+        "依赖 T165"
+      ],
+      "submitted": true
+    },
+    "T168": {
+      "status": "BLOCKED",
+      "observed_errors": [
+        "不支持或参数形式无效的选项 e。"
+      ],
+      "checks": 1,
+      "problems": [
+        "依赖 T165"
+      ],
+      "submitted": true
+    },
+    "T169": {
+      "status": "BLOCKED",
+      "observed_errors": [
+        "不支持或参数形式无效的选项 xbu。"
+      ],
+      "checks": 1,
+      "problems": [
+        "依赖 T165"
+      ],
+      "submitted": true
+    },
+    "T170": {
+      "status": "BLOCKED",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [
+        "依赖 T165"
+      ],
+      "submitted": true
+    },
+    "T171": {
+      "status": "BLOCKED",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [
+        "依赖 T165"
+      ],
+      "submitted": true
+    },
+    "T172": {
+      "status": "BLOCKED",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [
+        "依赖 T165"
+      ],
+      "submitted": true
+    },
+    "T173": {
+      "status": "UNIMPLEMENTED",
+      "observed_errors": [
+        "不支持或参数形式无效的选项 u。"
+      ],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T174": {
+      "status": "UNIMPLEMENTED",
+      "observed_errors": [
+        "不支持或参数形式无效的选项 xbu。"
+      ],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T175": {
+      "status": "UNIMPLEMENTED",
+      "observed_errors": [
+        "不支持或参数形式无效的选项 e。"
+      ],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T176": {
+      "status": "UNIMPLEMENTED",
+      "observed_errors": [
+        "不支持或参数形式无效的选项 ue。"
+      ],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T177": {
+      "status": "UNIMPLEMENTED",
+      "observed_errors": [
+        "不支持或参数形式无效的选项 be。"
+      ],
+      "checks": 6,
+      "problems": [],
+      "submitted": true
+    },
+    "T178": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 12,
+      "problems": [],
+      "submitted": true
+    },
+    "T179": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 12,
+      "problems": [],
+      "submitted": true
+    },
+    "T180": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 12,
+      "problems": [],
+      "submitted": true
+    },
+    "T181": {
+      "status": "UNIMPLEMENTED",
+      "observed_errors": [
+        "当前兼容范围不支持命令 poisson。"
+      ],
+      "checks": 16,
+      "problems": [],
+      "submitted": true
+    },
+    "T182": {
+      "status": "BLOCKED",
+      "observed_errors": [
+        "请先运行支持的模型估计。"
+      ],
+      "checks": 1,
+      "problems": [
+        "依赖 T181"
+      ],
+      "submitted": true
+    },
+    "T183": {
+      "status": "BLOCKED",
+      "observed_errors": [
+        "请先运行支持的模型估计。"
+      ],
+      "checks": 1,
+      "problems": [
+        "依赖 T181"
+      ],
+      "submitted": true
+    },
+    "T184": {
+      "status": "BLOCKED",
+      "observed_errors": [
+        "请先运行支持的模型估计。"
+      ],
+      "checks": 1,
+      "problems": [
+        "依赖 T181"
+      ],
+      "submitted": true
+    },
+    "T185": {
+      "status": "UNIMPLEMENTED",
+      "observed_errors": [
+        "当前兼容范围不支持命令 poisson。"
+      ],
+      "checks": 17,
+      "problems": [],
+      "submitted": true
+    },
+    "T186": {
+      "status": "UNIMPLEMENTED",
+      "observed_errors": [
+        "当前兼容范围不支持命令 poisson。"
+      ],
+      "checks": 16,
+      "problems": [],
+      "submitted": true
+    },
+    "T187": {
+      "status": "UNIMPLEMENTED",
+      "observed_errors": [
+        "当前兼容范围不支持命令 poisson。"
+      ],
+      "checks": 17,
+      "problems": [],
+      "submitted": true
+    },
+    "T188": {
+      "status": "UNIMPLEMENTED",
+      "observed_errors": [
+        "当前兼容范围不支持命令 poisson。"
+      ],
+      "checks": 16,
+      "problems": [],
+      "submitted": true
+    },
+    "T189": {
+      "status": "BLOCKED",
+      "observed_errors": [
+        "请先运行支持的模型估计。"
+      ],
+      "checks": 1,
+      "problems": [
+        "依赖 T188"
+      ],
+      "submitted": true
+    },
+    "T190": {
+      "status": "BLOCKED",
+      "observed_errors": [
+        "请先运行支持的模型估计。"
+      ],
+      "checks": 1,
+      "problems": [
+        "依赖 T188"
+      ],
+      "submitted": true
+    },
+    "T191": {
+      "status": "UNIMPLEMENTED",
+      "observed_errors": [
+        "当前兼容范围不支持命令 poisson。"
+      ],
+      "checks": 16,
+      "problems": [],
+      "submitted": true
+    },
+    "T192": {
+      "status": "UNIMPLEMENTED",
+      "observed_errors": [
+        "当前兼容范围不支持命令 glm。"
+      ],
+      "checks": 16,
+      "problems": [],
+      "submitted": true
+    },
+    "T193": {
+      "status": "UNIMPLEMENTED",
+      "observed_errors": [
+        "当前兼容范围不支持命令 glm。"
+      ],
+      "checks": 16,
+      "problems": [],
+      "submitted": true
+    },
+    "T194": {
+      "status": "BLOCKED",
+      "observed_errors": [
+        "请先运行支持的模型估计。"
+      ],
+      "checks": 1,
+      "problems": [
+        "依赖 T193"
+      ],
+      "submitted": true
+    },
+    "T195": {
+      "status": "BLOCKED",
+      "observed_errors": [
+        "请先运行支持的模型估计。"
+      ],
+      "checks": 1,
+      "problems": [
+        "依赖 T193"
+      ],
+      "submitted": true
+    },
+    "T196": {
+      "status": "BLOCKED",
+      "observed_errors": [
+        "请先运行支持的模型估计。"
+      ],
+      "checks": 1,
+      "problems": [
+        "依赖 T193"
+      ],
+      "submitted": true
+    },
+    "T197": {
+      "status": "UNIMPLEMENTED",
+      "observed_errors": [
+        "当前兼容范围不支持命令 glm。"
+      ],
+      "checks": 16,
+      "problems": [],
+      "submitted": true
+    },
+    "T198": {
+      "status": "BLOCKED",
+      "observed_errors": [
+        "请先运行支持的模型估计。"
+      ],
+      "checks": 1,
+      "problems": [
+        "依赖 T197"
+      ],
+      "submitted": true
+    },
+    "T199": {
+      "status": "UNIMPLEMENTED",
+      "observed_errors": [
+        "当前兼容范围不支持命令 glm。"
+      ],
+      "checks": 16,
+      "problems": [],
+      "submitted": true
+    },
+    "T200": {
+      "status": "UNIMPLEMENTED",
+      "observed_errors": [
+        "当前兼容范围不支持命令 glm。"
+      ],
+      "checks": 17,
+      "problems": [],
+      "submitted": true
+    },
+    "T201": {
+      "status": "UNIMPLEMENTED",
+      "observed_errors": [
+        "当前兼容范围不支持命令 numlist。"
+      ],
+      "checks": 2,
+      "problems": [],
+      "submitted": true
+    },
+    "T202": {
+      "status": "FAIL",
+      "observed_errors": [
+        "当前扩展宏函数只支持 : word count。"
+      ],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T203": {
+      "status": "BLOCKED",
+      "observed_errors": [
+        "命令不完整。"
+      ],
+      "checks": 1,
+      "problems": [
+        "依赖 T202"
+      ],
+      "submitted": true
+    },
+    "T204": {
+      "status": "UNIMPLEMENTED",
+      "observed_errors": [
+        "当前兼容范围不支持命令 unab。"
+      ],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T205": {
+      "status": "BLOCKED",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [
+        "依赖 T204"
+      ],
+      "submitted": true
+    },
+    "T206": {
+      "status": "UNIMPLEMENTED",
+      "observed_errors": [
+        "不支持的函数或参数数量：word()。"
+      ],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T207": {
+      "status": "FAIL",
+      "observed_errors": [
+        "foreach 支持 in、of varlist、of local 或 of global。"
+      ],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T208": {
+      "status": "BLOCKED",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [
+        "依赖 T207"
+      ],
+      "submitted": true
+    },
+    "T209": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T210": {
+      "status": "FAIL",
+      "observed_errors": [
+        "找不到矩阵 invsym。"
+      ],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T211": {
+      "status": "BLOCKED",
+      "observed_errors": [
+        "无效名称 2。"
+      ],
+      "checks": 1,
+      "problems": [
+        "依赖 T210"
+      ],
+      "submitted": true
+    },
+    "T212": {
+      "status": "UNIMPLEMENTED",
+      "observed_errors": [
+        "不支持的函数或参数数量：det()。"
+      ],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T213": {
+      "status": "UNIMPLEMENTED",
+      "observed_errors": [
+        "不支持的函数或参数数量：trace()。"
+      ],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T214": {
+      "status": "FAIL",
+      "observed_errors": [
+        "预期 =。"
+      ],
+      "checks": 2,
+      "problems": [],
+      "submitted": true
+    },
+    "T215": {
+      "status": "FAIL",
+      "observed_errors": [
+        "预期 =。"
+      ],
+      "checks": 2,
+      "problems": [],
+      "submitted": true
+    },
+    "T216": {
+      "status": "FAIL",
+      "observed_errors": [
+        "当前兼容范围不支持命令 program。",
+        "当前兼容范围不支持命令 args。",
+        "预期 list。",
+        "当前兼容范围不支持命令 end。"
+      ],
+      "checks": 2,
+      "problems": [],
+      "submitted": true
+    },
+    "T217": {
+      "status": "BLOCKED",
+      "observed_errors": [
+        "当前兼容范围不支持命令 round_avg。"
+      ],
+      "checks": 1,
+      "problems": [
+        "依赖 T216"
+      ],
+      "submitted": true
+    },
+    "T218": {
+      "status": "BLOCKED",
+      "observed_errors": [
+        "当前不支持或没有结果 r(avg)。"
+      ],
+      "checks": 1,
+      "problems": [
+        "依赖 T217"
+      ],
+      "submitted": true
+    },
+    "T219": {
+      "status": "BLOCKED",
+      "observed_errors": [
+        "当前兼容范围不支持命令 program。"
+      ],
+      "checks": 2,
+      "problems": [
+        "依赖 T216"
+      ],
+      "submitted": true
+    },
+    "T220": {
+      "status": "UNIMPLEMENTED",
+      "observed_errors": [
+        "不支持或意外的参数 4。"
+      ],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T221": {
+      "status": "UNIMPLEMENTED",
+      "observed_errors": [
+        "当前兼容范围不支持命令 dfuller。"
+      ],
+      "checks": 2,
+      "problems": [],
+      "submitted": true
+    },
+    "T222": {
+      "status": "UNIMPLEMENTED",
+      "observed_errors": [
+        "当前兼容范围不支持命令 dfuller。"
+      ],
+      "checks": 2,
+      "problems": [],
+      "submitted": true
+    },
+    "T223": {
+      "status": "UNIMPLEMENTED",
+      "observed_errors": [
+        "当前兼容范围不支持命令 dfuller。"
+      ],
+      "checks": 2,
+      "problems": [],
+      "submitted": true
+    },
+    "T224": {
+      "status": "UNIMPLEMENTED",
+      "observed_errors": [
+        "当前兼容范围不支持命令 dfuller。"
+      ],
+      "checks": 2,
+      "problems": [],
+      "submitted": true
+    },
+    "T225": {
+      "status": "UNIMPLEMENTED",
+      "observed_errors": [
+        "当前兼容范围不支持命令 dfuller。"
+      ],
+      "checks": 2,
+      "problems": [],
+      "submitted": true
+    },
+    "T226": {
+      "status": "BLOCKED",
+      "observed_errors": [],
+      "checks": 2,
+      "problems": [
+        "依赖 T225"
+      ],
+      "submitted": true
+    },
+    "T227": {
+      "status": "UNIMPLEMENTED",
+      "observed_errors": [
+        "当前兼容范围不支持命令 var。"
+      ],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T228": {
+      "status": "BLOCKED",
+      "observed_errors": [
+        "请先运行支持的模型估计。"
+      ],
+      "checks": 1,
+      "problems": [
+        "依赖 T227"
+      ],
+      "submitted": true
+    },
+    "T229": {
+      "status": "BLOCKED",
+      "observed_errors": [
+        "请先运行支持的模型估计。"
+      ],
+      "checks": 1,
+      "problems": [
+        "依赖 T227"
+      ],
+      "submitted": true
+    },
+    "T230": {
+      "status": "BLOCKED",
+      "observed_errors": [
+        "请先运行支持的模型估计。"
+      ],
+      "checks": 1,
+      "problems": [
+        "依赖 T227"
+      ],
+      "submitted": true
+    },
+    "T231": {
+      "status": "UNIMPLEMENTED",
+      "observed_errors": [
+        "当前兼容范围不支持命令 var。"
+      ],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T232": {
+      "status": "UNIMPLEMENTED",
+      "observed_errors": [
+        "当前兼容范围不支持命令 var。"
+      ],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T233": {
+      "status": "BLOCKED",
+      "observed_errors": [
+        "当前兼容范围不支持命令 varstable。"
+      ],
+      "checks": 1,
+      "problems": [
+        "依赖 T232"
+      ],
+      "submitted": true
+    },
+    "T234": {
+      "status": "BLOCKED",
+      "observed_errors": [
+        "当前兼容范围不支持命令 vargranger。"
+      ],
+      "checks": 1,
+      "problems": [
+        "依赖 T232"
+      ],
+      "submitted": true
+    },
+    "T235": {
+      "status": "UNIMPLEMENTED",
+      "observed_errors": [
+        "当前兼容范围不支持命令 jackknife。"
+      ],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T236": {
+      "status": "UNIMPLEMENTED",
+      "observed_errors": [
+        "当前兼容范围不支持命令 jackknife。"
+      ],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T237": {
+      "status": "UNIMPLEMENTED",
+      "observed_errors": [
+        "当前兼容范围不支持命令 bootstrap。"
+      ],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T238": {
+      "status": "BLOCKED",
+      "observed_errors": [
+        "当前兼容范围不支持命令 bootstrap。"
+      ],
+      "checks": 1,
+      "problems": [
+        "依赖 T237"
+      ],
+      "submitted": true
+    },
+    "T239": {
+      "status": "UNIMPLEMENTED",
+      "observed_errors": [
+        "当前兼容范围不支持命令 jackknife。"
+      ],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T240": {
+      "status": "UNIMPLEMENTED",
+      "observed_errors": [
+        "当前兼容范围不支持命令 bootstrap。"
+      ],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    }
+  },
+  "hashes": {
+    "batch-01.json.gz": "14027d94237c37fe5fafb357b18aa8a19d13dbd46937a3299db52198ccbd48d8",
+    "batch-02.json.gz": "1f4f77603fd5e3c0816afdb764aa615c510cdf464b7143976d6373851459555d",
+    "batch-03.json.gz": "68fb03b21b16f12407f55d291de2a3720d484fc4fcb0818d77a03251dc875354",
+    "batch-04.json.gz": "3a7e10271425fcd53a90c73feac8e3e1d38632f8b9520f421e86d9f6aa8e0522",
+    "batch-05.json.gz": "78fdc2c0dafe80dc66ff24aeb9269a8666e1dc679a412664cd16303b2b043d8c",
+    "batch-06.json.gz": "a7944cc26f7c4def821722c984b9bd828bb9fb3e1d8c4ac9a59d5c4234ac4d6a",
+    "batch-07.json.gz": "44f22a91b70e9833e322327417924f2753c99e38b59b45f4fa66ab8b08a3d1f3",
+    "batch-08.json.gz": "00ad8939edb30732b48280d43b3ba70da2cde223b393c8056bcd863551a4ce38",
+    "batch-09.json.gz": "4ea824baf98f51460b39a70c034bcf3e62d127124bd180a9493166898e10ce5f",
+    "batch-10.json.gz": "04d1552d0558f49189ee56f2779fc73a5503912f403d669df643633719c66b1b",
+    "batch-11.json.gz": "269767d77173213dee3778d574247572794b3fa4b943f55616fe5007d0ba7528",
+    "batch-12.json.gz": "0e1957e9481d2b517d1badf805fdd8adf280574c6ab861c3e0cfb739a23bc16b",
+    "ext_round.dta": "0e2bd8c3c8c76fee76261c3ab239fb66b9041b640f872fcfa81f5cea364f3a83",
+    "meta_round.dta": "3b78d0734b77e21b078fba9401da8c2accd36acb15cfe0728f689fc7edb9e716"
+  },
+  "tolerance": {
+    "absolute": 2e-09,
+    "relative": 2e-07
+  }
+}

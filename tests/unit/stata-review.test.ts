@@ -160,7 +160,13 @@ describe('使用附件完整工作簿复核首轮测试', () => {
     compareModel(last(engine, 'ivregress 2sls current_account v6 (v3 = v4), vce(robust)'), ref.iv.robust)
     compareModel(last(engine, 'ivregress 2sls current_account v6 (v3 = v4), vce(cluster grp)'), ref.iv.cluster)
     compareModel(last(engine, 'ivregress 2sls current_account v6 (v3 = v4), vce(robust) small'), ref.iv.small)
-    expect(engine.run('ivregress 2sls current_account v6 (v3 = v4), vce(cluster grp) small')[0].error).toContain('暂未验证')
+    const iv = 'ivregress 2sls current_account v6 (v3 = v4), vce(cluster grp)'
+    const plain = last(engine, iv).numeric as { n: number; clusters: number; covariance: number[][] }
+    const corrected = last(engine, iv + ' small').numeric as typeof plain & { df: number }
+    expect(corrected.df).toBe(plain.clusters - 1)
+    const correction = plain.n / (plain.n - plain.covariance.length) * plain.clusters / (plain.clusters - 1)
+    corrected.covariance.forEach((row, i) => row.forEach((value, j) =>
+      expect(value).toBeCloseTo(plain.covariance[i][j] * correction, 8)))
     run(engine, 'xtset grp v1')
     compareModel(last(engine, 'xtreg current_account v3 v6, fe vce(cluster grp)'), ref.panel.feCluster, false)
     compareModel(last(engine, 'xtreg current_account v3 v6, fe vce(robust)'), ref.panel.feCluster, false)

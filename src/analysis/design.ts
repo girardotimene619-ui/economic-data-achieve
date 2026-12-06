@@ -1,4 +1,4 @@
-import { isString, numeric, timeReader, variable, type Data, type Value } from './dataset'
+import { isString, numeric, timeReader, timeTerm, variable, type Data, type Value } from './dataset'
 import { Cursor, type Token } from './syntax'
 
 interface Term { base?: number; source: string; name: string; explicit: boolean; kind: 'continuous' | 'factor'; read: (index: number) => Value }
@@ -8,14 +8,13 @@ function factorTerm(data: Data, cursor: Cursor, temporal: ReturnType<typeof time
   if (token.kind !== 'word') throw new Error('模型变量语法无效：' + token.text)
   const raw = token.text
   const dotted = /^(i|c|ib\d+)\.([a-zA-Z_]\w*)$/.exec(raw)
-  const time = /^([LFD])(\d*)\.([a-zA-Z_]\w*)$/.exec(raw)
-  const index = variable(data, dotted?.[2] ?? time?.[3] ?? raw)
+  const time = timeTerm(raw)
+  const index = variable(data, dotted?.[2] ?? time?.name ?? raw)
   const name = data.variables[index].name
   if (isString(data.variables[index])) throw new Error('模型变量 ' + name + ' 必须是数值型。')
   if (time) {
-    const order = Number(time[2] || 1)
-    if (!Number.isSafeInteger(order) || order < 1 || order > 100) throw new Error('时间运算符阶数超出支持范围。')
-    return { source: name, name: time[1] + (order === 1 ? '' : order) + '.' + name, kind: 'continuous', explicit: true, read: row => temporal(name, row, time[1], order) }
+    const prefix = time.operators.map(({ op, order }) => op + (order === 1 ? '' : order)).join('')
+    return { source: name, name: prefix + '.' + name, kind: 'continuous', explicit: true, read: row => temporal(name, row, time.operators) }
   }
   const base = dotted?.[1].startsWith('ib') ? Number(dotted[1].slice(2)) : undefined
   return { source: name, name, base, explicit: dotted !== null, kind: dotted?.[1].startsWith('i') ? 'factor' : 'continuous', read: row => data.rows[row][index] }

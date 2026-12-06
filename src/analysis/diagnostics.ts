@@ -1,13 +1,50 @@
 import { varlist, numeric } from './dataset'
-import { firstStage } from './ivFirstStage'
+import { classicalIvDiagnostic, firstStage } from './ivFirstStage'
 import { decompose, gramInverse, Matrix } from './linearAlgebra'
 import type { Model } from './models'
 import { modelLikelihood } from './returned'
 import { chisqTail, fTail, moments, renderNumber, type Result } from './results'
-import { allowOptions, type Command, type Token } from './syntax'
+import { allowOptions, Cursor, type Command, type Token } from './syntax'
 
 export function diagnostic(model: Model, name: string, command: Command, args: Token[]): Result {
   const noArguments = () => { if (args.length) throw new Error('estat ' + name + ' 不接受变量列表。') }
+  if (name === 'gof') {
+    allowOptions(command)
+    noArguments()
+    if (model.method !== 'poisson' || !model.responseModel || model.robust) throw new Error('estat gof 当前支持常规 Poisson 模型。')
+    const { pearson, deviance, dfResidual: df } = model.responseModel
+    const pDeviance = chisqTail(deviance, df), pPearson = chisqTail(pearson, df)
+    return { title: 'Poisson goodness of fit', headers: ['Statistic', 'chi2', 'df', 'p'],
+      rows: [['Deviance', deviance, df, pDeviance], ['Pearson', pearson, df, pPearson]],
+      numeric: { deviance, pearson, df, pDeviance, pPearson }, returned: { deviance, pearson, df, p_dev: pDeviance, p_pear: pPearson } }
+  }
+  if (name === 'classification') {
+    noArguments()
+    allowOptions(command, [], ['cutoff'])
+    if (model.method !== 'logit' || !model.unitWeights) throw new Error('estat classification 当前仅支持无权 logit 或 logistic。')
+    const option = command.options.get('cutoff')
+    const cursor = new Cursor(option ?? [])
+    const token = option ? cursor.take() : undefined
+    const cutoff = token ? Number(token.text) : .5
+    cursor.done()
+    if (token && (token.kind !== 'number' || cutoff < 0 || cutoff > 1)) throw new Error('cutoff() 需要 0 到 1 之间的概率。')
+    const cells = [[0, 0], [0, 0]]
+    model.sample.forEach(index => {
+      const prediction = model.fitted(index)! >= cutoff ? 0 : 1
+      cells[prediction][model.observed(index) ? 0 : 1]++
+    })
+    const [[tp, fp], [fn, tn]] = cells, n = model.n
+    const pct = (a: number, b: number) => b ? 100 * a / b : null
+    const sensitivity = pct(tp, tp + fn), specificity = pct(tn, tn + fp)
+    const positivePredictive = pct(tp, tp + fp), negativePredictive = pct(tn, tn + fn), correctlyClassified = pct(tp + tn, n)
+    return { title: 'Logistic model classification', lines: ['Cutoff = ' + cutoff],
+      headers: ['Classified', 'D', '~D', 'Total'],
+      rows: [['+', tp, fp, tp + fp], ['−', fn, tn, fn + tn], ['Total', tp + fn, fp + tn, n]],
+      numeric: { cutoff, n, cells, sensitivity, specificity, positivePredictive, negativePredictive, correctlyClassified },
+      returned: { P_corr: correctlyClassified, P_pos: positivePredictive, P_neg: negativePredictive,
+        P_p1: sensitivity, P_n0: specificity } }
+  }
+  if (name === 'overid' || name === 'endogenous') { noArguments(); return classicalIvDiagnostic(model, command, name) }
   if (name === 'firststage') { noArguments(); return firstStage(model, command) }
   if (name === 'ic') {
     allowOptions(command)

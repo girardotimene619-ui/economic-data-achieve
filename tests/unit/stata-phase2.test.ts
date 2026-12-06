@@ -70,7 +70,7 @@ describe('第二阶段完整工作簿', () => {
     ok(e, 'estimates restore OLS')
     close(last(e, 'display abs(_se[v3]) + _b[v3]').numeric as number, first.ols.se[0] + first.ols.b[0])
     fail(e, 'display _b[bad]', '没有系数')
-    fail(e, 'regress v2 v3 [pw=v1]', '支持 aweight')
+    fail(e, 'regress v2 v3 [pw=v1], vce(ols)', 'pweight 需要稳健')
     close(last(e, 'display _b[v3]').numeric as number, first.ols.b[0])
     ok(e, 'estimates drop Factor\nestimates clear')
     expect(last(e, 'estimates dir').rows).toEqual([])

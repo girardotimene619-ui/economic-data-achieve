@@ -1,4 +1,4 @@
-import { assertNew, compare, isString, numeric, sortedData, storeValue, variable, varlist, type Data, type Storage, type Value } from './dataset'
+import { absentValue, assertNew, compare, isString, numeric, sortedData, storeValue, variable, varlist, type Data, type Storage, type Value } from './dataset'
 import { readFormat } from './displayFormat'
 import type { Obs } from './expression'
 import { isid, recode } from './recode'
@@ -37,7 +37,7 @@ function collapse(data: Data, command: Command, sample: Obs[]): Result[] {
   const groups = new Map<string, { key: Value[]; rows: Value[][] }>()
   for (const { index } of sample) {
     const row = data.rows[index]
-    const absent = (value: Value) => value === null || value === ''
+    const absent = absentValue
     if (command.options.has('cw') && used.some(i => absent(row[i]))) continue
     const key = keys.map(i => row[i]), id = JSON.stringify(key)
     const group = groups.get(id) ?? { key, rows: [] }
@@ -46,7 +46,7 @@ function collapse(data: Data, command: Command, sample: Obs[]): Result[] {
   }
   if (!groups.size) throw new Error('collapse 没有有效观测。')
   const rows = [...groups.values()].map(group => [...group.key, ...specs.map(spec => {
-    const values = group.rows.map(row => row[spec.source]).filter(value => value !== null && value !== '')
+    const values = group.rows.map(row => row[spec.source]).filter(value => !absentValue(value))
     if (spec.operation === 'count') return values.length
     if (spec.operation === 'first') return group.rows[0][spec.source]
     if (spec.operation === 'last') return group.rows.at(-1)![spec.source]
@@ -169,7 +169,22 @@ function metadata(data: Data, command: Command): Result[] {
         prefix + Math.min(244, Math.max(+previous, width)))
     }
   }
-  if (action === 'variable' || action === 'var') {
+  if (action === 'data') {
+    allowOptions(command)
+    data.label = args.peek() ? labelText(80) : undefined
+    args.done()
+  } else if (action === 'copy') {
+    allowOptions(command, ['replace'])
+    const source = args.name(), target = args.name()
+    args.done()
+    const definitions = data.valueLabels ??= {}
+    if (!Object.hasOwn(definitions, source)) throw new Error('找不到值标签 ' + source + '。')
+    if (source === target || Object.hasOwn(definitions, target) && !command.options.has('replace')) {
+      throw new Error('值标签目标已存在或与源同名。')
+    }
+    Object.defineProperty(definitions, target, { value: { ...definitions[source] }, enumerable: true, configurable: true, writable: true })
+    data.variables.filter(v => v.valueLabel === target).forEach(v => attach(v, target))
+  } else if (action === 'variable' || action === 'var') {
     allowOptions(command)
     const v = data.variables[variable(data, args.name())]
     v.label = args.peek() ? labelText(80) : ''

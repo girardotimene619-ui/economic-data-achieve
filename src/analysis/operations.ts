@@ -1,5 +1,5 @@
 import { asNumber } from '../services/tabular/table'
-import { assertNew, compare, isString, numeric, sortedData, sorting, storeValue, stringType, utf8Length, variable, varlist, type Data, type Storage, type Value } from './dataset'
+import { absentValue, assertNew, extendedMissing, missingLabel, compare, numericMissing, reorderRows, isString, numeric, sortedData, sorting, storeValue, stringType, utf8Length, variable, varlist, type Data, type Storage, type Value } from './dataset'
 import { formatValue, readFormat } from './displayFormat'
 import { expression, type Obs, type StoredResult } from './expression'
 import { moments, quantile, type Result } from './results'
@@ -105,7 +105,7 @@ function generate(data: Data, command: Command, sample: Obs[], stored?: StoredRe
   }
   const output = new Map<number, Value>()
   for (const items of groups.values()) {
-    const values = items.map(evaluate).filter(value => value !== null && value !== '')
+    const values = items.map(evaluate).filter(value => !absentValue(value))
     const numbers = fn === 'count' ? [] : values.map(numeric) as number[]
     const m = moments(numbers)
     const summaries = { mean: m.mean, total: m.sum, count: values.length, min: m.min, max: m.max,
@@ -119,7 +119,7 @@ function generate(data: Data, command: Command, sample: Obs[], stored?: StoredRe
 function egenValues(data: Data, fn: string, tokens: Command['arguments'], command: Command, sample: Obs[], stored?: StoredResult) {
   allowOptions(command, ['group', 'tag', 'rowtotal'].includes(fn) ? ['missing'] : [], fn === 'rank' ? ['by'] : [])
   const output = new Map<number, Value>()
-  const absent = (value: Value) => value === null || value === ''
+  const absent = absentValue
   if (fn === 'rank') {
     const evaluate = expression(data, tokens, { stored })
     const keys = varlist(data, command.options.get('by') ?? [])
@@ -165,7 +165,7 @@ function egenValues(data: Data, fn: string, tokens: Command['arguments'], comman
   }
   if (columns.some(col => isString(data.variables[col]))) throw new Error('该 egen 行统计函数需要数值变量。')
   for (const { index } of sample) {
-    const numbers = columns.map(col => data.rows[index][col]).filter(value => value !== null) as number[]
+    const numbers = columns.map(col => data.rows[index][col]).filter(value => !numericMissing(value)) as number[]
     if (fn === 'rowmiss' || fn === 'rownonmiss') {
       output.set(index, fn === 'rowmiss' ? columns.length - numbers.length : numbers.length)
       continue
@@ -242,9 +242,9 @@ function conversion(data: Data, command: Command, sample: Obs[]) {
       if (!selected.has(i)) return textOutput ? '' : null
       const value = row[col]
       if (command.name === 'encode') return value === '' ? null : codes.get(value)!
-      if (command.name === 'decode') return value === null ? '.' : source.labels![String(value)] ?? String(value)
+      if (command.name === 'decode') return numericMissing(value) ? value ? missingLabel(value) : '.' : source.labels![String(value)] ?? String(value)
       if (command.name === 'tostring') {
-        if (value === null) return '.'
+        if (numericMissing(value)) return value ? missingLabel(value) : '.'
         const number = numeric(value)!
         const text = format ? String(formatValue(number, format)) : Number.isSafeInteger(number) && Math.abs(number) <= 999999999 ? String(number) : undefined
         if (text === undefined) throw new Error('tostring 非整数或长数字需要显式设置 format()。')
@@ -259,7 +259,7 @@ function conversion(data: Data, command: Command, sample: Obs[]) {
       if (!raw || raw === '.') return null
       const parsed = asNumber(raw)
       if (parsed !== undefined) return parsed
-      if (/^\.[a-z]$/.test(raw)) throw new Error('扩展缺失值尚未支持。')
+      if (/^\.[a-z]$/.test(raw)) return extendedMissing(raw.charCodeAt(1) - 96)
       if (!force) throw new Error('变量 ' + source.name + ' 含不可逆的非数值字符。')
       forced++
       return null
@@ -353,7 +353,7 @@ export function operate(data: Data, command: Command, sample: Obs[], stored?: St
     }
     case 'sort':
     case 'gsort': {
-      allowOptions(command, command.name === 'sort' ? ['stable'] : [])
+      allowOptions(command, command.name === 'sort' ? ['stable'] : ['mfirst'])
       const keys: { index: number; reverse: boolean }[] = []
       while (args.peek()) {
         const reverse = command.name === 'gsort' && args.accept('-')
@@ -361,13 +361,13 @@ export function operate(data: Data, command: Command, sample: Obs[], stored?: St
         keys.push({ index: variable(data, args.name()), reverse })
       }
       if (!keys.length || new Set(keys.map(item => item.index)).size !== keys.length) throw new Error('需要互不重复的排序变量。')
-      data.rows = command.name === 'gsort' ? [...data.rows].sort((a, b) => {
+      reorderRows(data, command.name === 'gsort' ? [...data.rows].sort((a, b) => {
         for (const { index, reverse } of keys) {
           const order = compare(a[index], b[index])
-          if (order) return reverse && a[index] !== null && b[index] !== null ? -order : order
+          if (order) return reverse && (command.options.has('mfirst') || !numericMissing(a[index]) && !numericMissing(b[index])) ? -order : order
         }
         return 0
-      }) : sorting(data, keys)
+      }) : sorting(data, keys))
       const firstReverse = keys.findIndex(key => key.reverse)
       data.sorted = (firstReverse < 0 ? keys : keys.slice(0, firstReverse)).map(key => data.variables[key.index].name)
       return result('Sort', keys.map(key => (key.reverse ? '-' : '') + data.variables[key.index].name).join(' '))
@@ -407,7 +407,14 @@ export function operate(data: Data, command: Command, sample: Obs[], stored?: St
           throw new Error('面板及时间变量必须是无缺失的整数。')
         }
       }
+      const phases = new Map<Value, bigint>()
       if (time !== undefined) for (const row of data.rows) {
+        const group = panel === undefined ? 0 : row[panel]
+        const period = BigInt(delta)
+        const moment = BigInt(row[time] as number)
+        const phase = (moment % period + period) % period
+        if (phases.has(group) && phases.get(group) !== phase) throw new Error('时间值不符合声明的 delta() 周期。')
+        phases.set(group, phase)
         const key = JSON.stringify(position.map(col => row[col]))
         if (seen.has(key)) throw new Error('同一面板内存在重复时间值。')
         seen.add(key)

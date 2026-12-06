@@ -1,5 +1,6 @@
-import { compare, isString, numeric, variable, varlist, type Data, type Value } from './dataset'
+import { absentValue, categoryKey, compare, numericMissing, isString, numeric, variable, varlist, type Data, type Value } from './dataset'
 import { formatValue } from './displayFormat'
+import { proportionTest, rankCorrelation, signedRanks } from './rankAndProportion'
 import { ranksum } from './groupTests'
 import { xtsum } from './panelDiagnostics'
 import { confidence } from './models'
@@ -7,7 +8,7 @@ import { allowOptions, Cursor, type Command } from './syntax'
 import { chisqTail, critical, moments, quantile, renderNumber, tTail, type Result } from './results'
 
 const names = (data: Data, cols: number[]) => cols.map(index => data.variables[index].name)
-const missing = (value: Value) => value === null || value === ''
+const missing = absentValue
 const values = (data: Data, col: number, rows: number[]) => rows.flatMap(index => {
   const value = numeric(data.rows[index][col])
   return value === null ? [] : [value]
@@ -124,26 +125,29 @@ function tabulate(data: Data, command: Command, rows: number[]): Result[] {
   if (cols.length === 1 && ['row', 'column', 'col', 'cell', 'chi2', 'nofreq', 'exact'].some(name => command.options.has(name))) throw new Error('该选项需要两个列联变量。')
   const obs = rows.map(index => cols.map(col => data.rows[index][col])).filter(row => command.options.has('missing') || command.options.has('m') || !row.some(missing))
   if (!obs.length) throw new Error('没有可用于制表的观测。')
-  const unique = cols.map((_, index) => [...new Set(obs.map(row => row[index]))].sort(compare))
+  const unique = cols.map((_, index) => [...new Map(obs.map(row => [categoryKey(row[index]), row[index]])).values()].sort(compare))
   const display = (value: Value, at: number) => command.options.has('nolabel') ? value : labels(data, cols[at], value)
   if (unique.reduce((total, ids) => total * ids.length, 1) > 12000) throw new Error('频数表类别过多。')
   if (cols.length === 1) {
-    const counts = new Map<Value, number>()
-    obs.forEach(([value]) => counts.set(value, (counts.get(value) ?? 0) + 1))
+    const counts = new Map<string, number>()
+    obs.forEach(([value]) => {
+      const key = categoryKey(value)
+      counts.set(key, (counts.get(key) ?? 0) + 1)
+    })
     let cumulative = 0
     return [{ title: 'One-way table', returned: { N: obs.length, r: unique[0].length }, headers: [data.variables[cols[0]].name, 'Freq.', 'Percent', 'Cum.'], rows: [
       ...unique[0].map(value => {
-        const count = counts.get(value)!
+        const count = counts.get(categoryKey(value))!
         cumulative += count
         return [display(value, 0), count, count / obs.length * 100, cumulative / obs.length * 100]
       }), ['Total', obs.length, 100, ''],
     ] }]
   }
-  const keys = unique.map(list => new Map(list.map((value, index) => [value, index])))
+  const keys = unique.map(list => new Map(list.map((value, index) => [categoryKey(value), index])))
   const counts = unique[0].map(() => unique[1].map(() => 0))
   const rowTotals = unique[0].map(() => 0), colTotals = unique[1].map(() => 0)
   for (const [left, right] of obs) {
-    const i = keys[0].get(left)!, j = keys[1].get(right)!
+    const i = keys[0].get(categoryKey(left))!, j = keys[1].get(categoryKey(right))!
     counts[i][j]++; rowTotals[i]++; colTotals[j]++
   }
   const headers = [names(data, cols).join(' / '), ...unique[1].map(value => renderNumber(display(value, 1))), 'Total']
@@ -205,32 +209,38 @@ function fisher2x2(observed: number, row: number, column: number, total: number)
 
 function correlations(data: Data, command: Command, rows: number[]): Result[] {
   const pairwise = command.name === 'pwcorr'
-  allowOptions(command, pairwise ? ['sig', 'obs', 'listwise', 'casewise'] : [])
+  allowOptions(command, pairwise ? ['sig', 'obs', 'listwise', 'casewise', 'bonferroni', 'sidak'] : ['covariance'])
+  const bonf = command.options.has('bonferroni'), sidak = command.options.has('sidak')
+  if (bonf && sidak) throw new Error('bonferroni 与 sidak 互斥。')
+  const covariance = command.options.has('covariance')
   const columns = varlist(data, command.arguments, true)
   const cols = columns.filter(col => !isString(data.variables[col]))
   if (!cols.length || (command.arguments.length && cols.length !== columns.length)) throw new Error('相关系数需要数值变量。')
   if (cols.length > 128) throw new Error('相关系数矩阵最多支持 128 个变量。')
   const listwise = !pairwise || command.options.has('listwise') || command.options.has('casewise')
-  const sample = listwise ? rows.filter(row => cols.every(col => data.rows[row][col] !== null)) : rows
+  const sample = listwise ? rows.filter(row => cols.every(col => !numericMissing(data.rows[row][col]))) : rows
   const pairs = cols.map((left, i) => cols.slice(0, i + 1).map(right => {
-    const existing = listwise ? sample : sample.filter(row => data.rows[row][left] !== null && data.rows[row][right] !== null)
+    const existing = listwise ? sample : sample.filter(row => !numericMissing(data.rows[row][left]) && !numericMissing(data.rows[row][right]))
     const a = values(data, left, existing), b = values(data, right, existing)
     const x = moments(a), y = moments(b)
     const cross = a.reduce((sum, value, j) => sum + (value - x.mean!) * (b[j] - y.mean!), 0)
+    const cov = x.n > 1 ? cross / (x.n - 1) : null
     const r = x.variance && y.variance ? Math.max(-1, Math.min(1, cross / (x.n - 1) / Math.sqrt(x.variance * y.variance))) : null
-    return { r, n: x.n, p: r === null || x.n <= 2 ? null : tTail(r * Math.sqrt((x.n - 2) / (1 - r ** 2)), x.n - 2) }
+    const p = r === null || x.n <= 2 ? null : tTail(r * Math.sqrt((x.n - 2) / (1 - r ** 2)), x.n - 2)
+    const comparisons = cols.length * (cols.length - 1) / 2
+    return { cov, r, n: x.n, p: p === null ? null : bonf ? Math.min(1, comparisons * p) : sidak && comparisons ? -Math.expm1(comparisons * Math.log1p(-p)) : p }
   }))
   const headers = ['', ...names(data, cols)]
-  const result = (title: string, key: 'r' | 'n' | 'p'): Result => ({ title, headers,
+  const result = (title: string, key: 'r' | 'n' | 'p' | 'cov'): Result => ({ title, headers,
     rows: pairs.map((row, i) => [headers[i + 1], ...row.map((stat, j) => key === 'p' && i === j ? '' : stat[key])]),
     lines: listwise ? ['Number of obs = ' + sample.length] : undefined,
   })
-  const output = [result('Pearson correlations', 'r'),
+  const output = [result(covariance ? 'Covariance matrix' : 'Pearson correlations', covariance ? 'cov' : 'r'),
     ...(command.options.has('sig') ? [result('Two-sided significance', 'p')] : []),
     ...(command.options.has('obs') ? [result('Number of observations', 'n')] : [])]
   if (!pairwise) {
     output[0].returned = { N: sample.length, ...(cols.length === 2 ? { rho: pairs[1][0].r } : {}) }
-    const matrix = cols.map((_, i) => cols.map((_, j) => pairs[Math.max(i, j)][Math.min(i, j)].r))
+    const matrix = cols.map((_, i) => cols.map((_, j) => pairs[Math.max(i, j)][Math.min(i, j)][covariance ? 'cov' : 'r']))
     if (matrix.every(row => row.every(value => value !== null))) output[0].matrices = { C: matrix as number[][] }
   }
   return output
@@ -246,6 +256,7 @@ function ttest(data: Data, command: Command, rows: number[]): Result {
   const unpaired = command.options.has('unpaired')
   let left: number[]
   let right: number[] | undefined
+  let paired: [number, number][] | undefined
   let nullMean = 0
   let title: string
   const groupNames: string[] = []
@@ -255,7 +266,7 @@ function ttest(data: Data, command: Command, rows: number[]): Result {
     const by = new Cursor(group)
     const col = variable(data, by.name())
     by.done()
-    const usable = rows.filter(index => !missing(data.rows[index][col]) && data.rows[index][a] !== null)
+    const usable = rows.filter(index => !missing(data.rows[index][col]) && !numericMissing(data.rows[index][a]))
     const keys = [...new Set(usable.map(index => data.rows[index][col]))].sort(compare)
     if (keys.length !== 2) throw new Error('分组 t 检验需要恰好两个有效组。')
     ;[left, right] = keys.map(key => values(data, a, usable.filter(index => data.rows[index][col] === key)))
@@ -273,10 +284,11 @@ function ttest(data: Data, command: Command, rows: number[]): Result {
         groupNames.push(data.variables[a].name, data.variables[b].name)
         title = 'Two-sample t test'
       } else {
-        left = rows.flatMap(index => {
+        paired = rows.flatMap((index): [number, number][] => {
           const x = numeric(data.rows[index][a]), y = numeric(data.rows[index][b])
-          return x === null || y === null ? [] : [x - y]
+          return x === null || y === null ? [] : [[x, y]]
         })
+        left = paired.map(([x, y]) => x - y)
         title = 'Paired t test'
       }
     } else {
@@ -305,18 +317,27 @@ function ttest(data: Data, command: Command, rows: number[]): Result {
   const two = tTail(stat, df), low = stat < 0 ? two / 2 : 1 - two / 2, high = stat >= 0 ? two / 2 : 1 - two / 2
   const level = confidence(command)
   const width = critical(level, df) * se
+  const sampleReturns = (sample: ReturnType<typeof moments>, index: 1 | 2) => {
+    const sd = Math.sqrt(sample.variance!), se = sd / Math.sqrt(sample.n)
+    const halfWidth = critical(level, sample.n - 1) * se
+    return { ['N_' + index]: sample.n, ['mu_' + index]: sample.mean, ['sd_' + index]: sd,
+      ['se_' + index]: se, ['lb_' + index]: sample.mean! - halfWidth, ['ub_' + index]: sample.mean! + halfWidth }
+  }
+  const returned = paired ? { ...sampleReturns(moments(paired.map(pair => pair[0])), 1),
+    ...sampleReturns(moments(paired.map(pair => pair[1])), 2), sd_diff: Math.sqrt(m.variance!) }
+    : { ...sampleReturns(m, 1), ...(other ? sampleReturns(other, 2) : {}) }
   return { title, lines: ['H0: ' + (right || title.startsWith('Paired') ? 'diff' : 'mean') + ' = ' + nullMean,
     ...(other ? groupNames.map((name, i) => name + ': N = ' + (i ? other.n : m.n) + ', mean = ' + renderNumber(i ? other.mean : m.mean)) : ['Number of obs = ' + m.n]),
     'Degrees of freedom = ' + renderNumber(df), 'Pr(T < t) = ' + renderNumber(low), 'Pr(T > t) = ' + renderNumber(high)],
     headers: ['Estimate', 'Std. err.', 't', 'P>|t|', '[' + level + '% conf.', 'interval]'],
     rows: [[estimate, se, stat, two, estimate - width, estimate + width]],
     numeric: { estimate, se, stat, df, p: two, interval: [estimate - width, estimate + width], n: m.n, n2: other?.n },
-    returned: { N_1: m.n, mu_1: m.mean, sd_1: Math.sqrt(m.variance!), se, t: stat, df_t: df, p: two, p_l: low, p_u: high,
-      ...(other ? { N_2: other.n, mu_2: other.mean, sd_2: Math.sqrt(other.variance!) } : {}) },
+    returned: { ...returned, se, t: stat, df_t: df, p: two, p_l: low, p_u: high, level,
+      ...(paired || other ? { mu_diff: estimate, lb_diff: estimate - width, ub_diff: estimate + width } : {}) },
   }
 }
 
-export const statistics = new Set(['describe', 'codebook', 'list', 'count', 'misstable', 'summarize', 'tabstat', 'tabulate', 'correlate', 'pwcorr', 'ttest', 'xtsum', 'ranksum'])
+export const statistics = new Set(['describe', 'codebook', 'list', 'count', 'misstable', 'summarize', 'tabstat', 'tabulate', 'correlate', 'pwcorr', 'ttest', 'xtsum', 'ranksum', 'prtest', 'spearman', 'ktau', 'signrank'])
 export function stats(data: Data, command: Command, rows: number[]): Result[] {
   switch (command.name) {
     case 'summarize': return summarize(data, command, rows)
@@ -324,6 +345,10 @@ export function stats(data: Data, command: Command, rows: number[]): Result[] {
     case 'tabulate': return tabulate(data, command, rows)
     case 'correlate':
     case 'pwcorr': return correlations(data, command, rows)
+    case 'prtest': return [proportionTest(data, command, rows)]
+    case 'spearman':
+    case 'ktau': return [rankCorrelation(data, command, rows)]
+    case 'signrank': return [signedRanks(data, command, rows)]
     case 'ranksum': return [ranksum(data, command, rows)]
     case 'xtsum': return xtsum(data, command, rows)
     case 'ttest': return [ttest(data, command, rows)]
@@ -340,7 +365,7 @@ export function stats(data: Data, command: Command, rows: number[]): Result[] {
   switch (command.name) {
     case 'describe':
       allowOptions(command, ['short'])
-      return [{ title: 'Contains data', lines: ['Observations: ' + data.rows.length, 'Variables: ' + data.variables.length,
+      return [{ title: 'Contains data', lines: [...(data.label ? [data.label] : []), 'Observations: ' + data.rows.length, 'Variables: ' + data.variables.length,
         'Sorted by: ' + data.sorted.join(' ')], ...(command.options.has('short') ? {} : {
           headers: ['Variable name', 'Storage type', 'Display format', 'Variable label'], rows: variables.map(v => [v.name, v.type, v.format ?? '', v.label]),
         }) }]
@@ -366,9 +391,11 @@ export function stats(data: Data, command: Command, rows: number[]): Result[] {
       return [{ title: 'Missing-value patterns', headers: ['Variable', 'Obs=.', 'Obs>.', 'Obs<.', 'Unique', 'Min', 'Max'],
         rows: cols.filter(col => !isString(data.variables[col])).flatMap(col => {
           const vals = values(data, col, rows)
-          const count = rows.length - vals.length
+          const absent = rows.length - vals.length
+          const system = rows.filter(i => data.rows[i][col] === null).length
           const m = moments(vals)
-          return count || command.options.has('all') ? [[data.variables[col].name, count, 0, vals.length, new Set(vals).size, m.min, m.max]] : []
+          return absent || command.options.has('all') ?
+            [[data.variables[col].name, system, absent - system, vals.length, new Set(vals).size, m.min, m.max]] : []
         }) }]
   }
   throw new Error('当前兼容范围不支持 ' + command.name + '。')

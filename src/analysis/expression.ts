@@ -1,5 +1,7 @@
-import { compare, isString, MAX_DOUBLE, numeric, timeReader, utf8Length, variable, type Data, type Value } from './dataset'
-import { reference, type MatrixLookup } from './matrices'
+import { dateFromMonth, mdy, parseYmd, periodFromDate } from './calendar'
+import { formatValue, readFormat } from './displayFormat'
+import { absentValue, compare, extendedMissing, isString, missingLabel, MAX_DOUBLE, numeric, timeReader, timeTerm, utf8Length, variable, type Data, type Value } from './dataset'
+import { matrixNames, matrixScalar, reference, type MatrixLookup } from './matrices'
 import { Cursor, type Token } from './syntax'
 
 export interface Obs { index: number; position: number; size: number; group?: number }
@@ -39,7 +41,71 @@ function binary(operator: string, left: Value, right: Value): Value {
   throw new Error('未知运算符。')
 }
 
+function textArgument(value: Value, name: string) {
+  if (typeof value !== 'string') throw new Error(name + '() 需要字符串参数。')
+  return value
+}
+
+function stringSlice(text: string, start: number, length: number, unicode: boolean) {
+  const characters = unicode ? Array.from(text) : new TextEncoder().encode(text)
+  const offset = start > 0 ? start - 1 : characters.length + start
+  if (!Number.isInteger(start) || offset < 0 || start === 0 || length < 0) return ''
+  const segment = characters.slice(offset, offset + length)
+  return Array.isArray(segment) ? segment.join('') : new TextDecoder().decode(segment)
+}
+
 function fn(name: string, args: Evaluate[], random?: () => number): Evaluate {
+  if (['daily', 'date'].includes(name) && args.length === 2) return obs => {
+    const text = textArgument(args[0](obs), name)
+    if (textArgument(args[1](obs), name) !== 'YMD') throw new Error(name + '() 当前只支持 YMD 掩码的纯数字日期。')
+    if (/[A-Za-z]/.test(text)) throw new Error(name + '() 当前不支持字母月份。')
+    return parseYmd(text)
+  }
+  if (name === 'mdy' && args.length === 3) return obs => {
+    const [month, day, year] = args.map(arg => numeric(arg(obs)))
+    return month === null || day === null || year === null ? null : mdy(month, day, year)
+  }
+  if (['ym', 'yq'].includes(name) && args.length === 2) return obs => {
+    const [year, period] = args.map(arg => numeric(arg(obs)))
+    const width = name === 'ym' ? 12 : 4
+    return year !== null && period !== null && Number.isInteger(year) && year >= 100 && year <= 9999 &&
+      Number.isInteger(period) && period >= 1 && period <= width ? (year - 1960) * width + period - 1 : null
+  }
+  if (['dofm', 'mofd', 'qofd'].includes(name) && args.length === 1) return obs => {
+    const value = numeric(args[0](obs))
+    if (value === null || !Number.isInteger(value)) return null
+    return name === 'dofm' ? dateFromMonth(value) : periodFromDate(value, name === 'mofd' ? 1 : 3)
+  }
+  if (['substr', 'usubstr'].includes(name) && args.length === 3) return obs => {
+    const text = textArgument(args[0](obs), name)
+    const start = numeric(args[1](obs)), length = numeric(args[2](obs))
+    return start === null ? '' : stringSlice(text, start, length ?? Infinity, name === 'usubstr')
+  }
+  if (name === 'strpos' && args.length === 2) return obs => {
+    const text = textArgument(args[0](obs), name), needle = textArgument(args[1](obs), name)
+    const position = text.indexOf(needle)
+    return !needle || position < 0 ? 0 : utf8Length(text.slice(0, position)) + 1
+  }
+  if (name === 'subinstr' && args.length === 4) return obs => {
+    const text = textArgument(args[0](obs), name), needle = textArgument(args[1](obs), name)
+    const substitute = textArgument(args[2](obs), name), limit = numeric(args[3](obs))
+    if (!needle || (limit !== null && limit < 1)) return text
+    const pieces = text.split(needle)
+    return pieces[0] + pieces.slice(1).map((piece, i) => (limit === null || i < Math.floor(limit) ? substitute : needle) + piece).join('')
+  }
+  if (name === 'string' && args.length === 2) return obs => {
+    const value = args[0](obs)
+    if (typeof value === 'string') throw new Error('string() 需要数值参数。')
+    const format = readFormat([{ kind: 'format', text: textArgument(args[1](obs), name), space: false }])
+    return value === null ? '.' : typeof value === 'object' ? missingLabel(value) : String(formatValue(value, format)).trim()
+  }
+  if (name === 'word' && args.length === 2) return obs => {
+    const text = textArgument(args[0](obs), name)
+    const position = numeric(args[1](obs))
+    const words = text.trim().split(/ +/)
+    return position === null || !Number.isInteger(position) || position === 0 ? '' :
+      (words.at(position > 0 ? position - 1 : position) ?? '')
+  }
   if (name === 'runiform' && !args.length && random) return random
   if (name === 'mod' && args.length === 2) return obs => {
     const x = numeric(args[0](obs)), y = numeric(args[1](obs))
@@ -57,14 +123,12 @@ function fn(name: string, args: Evaluate[], random?: () => number): Evaluate {
     const value = numeric(args[0](obs))
     return value === null ? null : finite(math[name](value))
   }
-  if (name === 'missing' && args.length) return obs => Number(args.some(arg => {
-    const value = arg(obs)
-    return value === null || value === ''
-  }))
+  if (name === 'missing' && args.length) return obs => Number(args.some(arg => absentValue(arg(obs))))
   if (name === 'real' && args.length === 1) return obs => {
     const value = args[0](obs)
     if (typeof value !== 'string') throw new Error('real() 需要字符串。')
     const raw = value.trim()
+    if (/^\.[a-z]$/.test(raw)) return extendedMissing(raw.charCodeAt(1) - 96)
     return /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(raw) ? finite(Number(raw)) : null
   }
   if (name === 'inrange' && args.length === 3) return obs => {
@@ -94,7 +158,14 @@ export function expression(data: Data, tokens: Token[], options: ExpressionOptio
     if (!options.matrix) throw new Error('此命令不支持索引矩阵。')
     const matrix = options.matrix(name)
     return obs => {
-      const i = numeric(row(obs)), j = numeric(column(obs))
+      const coordinate = (value: Value, labels: string[]) => {
+        if (typeof value !== 'string') return numeric(value)
+        const positions = labels.flatMap((label, i) => label === value ? [i] : [])
+        if (positions.length !== 1) throw new Error('矩阵条带名称不存在或不唯一：' + value)
+        return positions[0] + 1
+      }
+      const { rowNames, columnNames } = matrixNames(matrix)
+      const i = coordinate(row(obs), rowNames), j = coordinate(column(obs), columnNames)
       return i === null || j === null || !Number.isInteger(i) || !Number.isInteger(j) || i < 1 || j < 1 ||
         i > matrix.rows || j > matrix.columns ? null : finite(matrix.get(i - 1, j - 1))
     }
@@ -115,6 +186,9 @@ export function expression(data: Data, tokens: Token[], options: ExpressionOptio
     }
     if (cursor.accept('.')) return () => null
     const token = cursor.take()
+    if (token.kind === 'symbol' && /^\.[a-z]$/.test(token.text)) {
+      return () => extendedMissing(token.text.charCodeAt(1) - 96)
+    }
     if (token.kind === 'string') {
       if (/[\0\r\n]/.test(token.text)) throw new Error('不支持含控制字符的命令字符串。')
       return () => token.text
@@ -137,6 +211,17 @@ export function expression(data: Data, tokens: Token[], options: ExpressionOptio
       return obs => stored(kind, term.join(''), obs)
     }
     if (cursor.accept('(')) {
+      if (['det', 'trace'].includes(token.text)) {
+        let name = cursor.name()
+        if (['r', 'e'].includes(name) && cursor.accept('(')) {
+          name = reference(name, cursor.name())
+          cursor.expect(')')
+        }
+        cursor.expect(')')
+        if (!options.matrix) throw new Error('此命令不支持矩阵函数。')
+        const matrix = options.matrix(name)
+        return () => finite(matrixScalar(token.text, matrix))
+      }
       if (token.text === 'el') {
         let name = cursor.name()
         if (['r', 'e'].includes(name) && cursor.accept('(')) {
@@ -171,12 +256,10 @@ export function expression(data: Data, tokens: Token[], options: ExpressionOptio
     }
     if (token.text === '_n') return obs => obs.position + 1
     if (token.text === '_N') return obs => obs.size
-    const time = /^([LFD])(\d*)\.([A-Za-z_]\w*)$/.exec(token.text)
+    const time = timeTerm(token.text)
     if (time) {
-      const order = Number(time[2] || 1)
-      if (!Number.isSafeInteger(order) || order < 1 || order > 100) throw new Error('仅支持 1 到 100 阶的单个时间运算符。')
-      variable(data, time[3])
-      return obs => temporal(time[3], obs.index, time[1], order)
+      variable(data, time.name)
+      return obs => temporal(time.name, obs.index, time.operators)
     }
     if (options.matrix && cursor.accept('[')) return matrixElement(token.text, ']')
     if (!data.variables.some(v => v.name === token.text) && options.stored &&

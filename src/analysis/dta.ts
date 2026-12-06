@@ -1,4 +1,4 @@
-import { isString, storeValue, utf8Length, type Data, type Storage, type Value, type Variable } from './dataset'
+import { extendedMissing, isString, numericMissing, storeValue, utf8Length, type Data, type Storage, type Value, type Variable } from './dataset'
 import { isVariableName } from './syntax'
 
 const tags = ['map', 'variable_types', 'varnames', 'sortlist', 'formats', 'value_label_names', 'variable_labels',
@@ -7,6 +7,7 @@ const codes = { byte: 65530, int: 65529, long: 65528, float: 65527, double: 6552
 type NumericStorage = keyof typeof codes
 const widths = { byte: 1, int: 2, long: 4, float: 4, double: 8 }
 const missing = { byte: 101, int: 32741, long: 2147483621, float: 2 ** 127, double: 2 ** 1023 }
+const missingIncrement = { byte: 1, int: 1, long: 1, float: 2 ** 115, double: 2 ** 1011 }
 const encoder = new TextEncoder()
 const decoder = new TextDecoder('utf-8', { fatal: true })
 const open = (name: string) => '<' + name + '>'
@@ -100,8 +101,10 @@ export function writeDta(data: Data) {
   const rowWidth = varWidths.reduce((a, b) => a + b, 0)
   const sizes = [14 * 8, k * 2, k * 129, (k + 1) * 2, k * 57, k * 129, k * 321, 0,
     data.rows.length * rowWidth, 0, dictionaries.reduce((sum, row) => sum + 5 + 4 + 129 + 3 + row.size + 6, 0)]
+  const label = data.label ?? '', labelSize = utf8Length(label)
+  if (Array.from(label).length > 80) throw new Error('数据标签不能超过 80 个字符。')
   const headerSize = header.length + 2 + (close('K') + open('N')).length + 8 +
-    (close('N') + open('label')).length + 2 + (close('label') + open('timestamp')).length +
+    (close('N') + open('label')).length + 2 + labelSize + (close('label') + open('timestamp')).length +
     1 + (close('timestamp') + close('header')).length
   const offsets = [0, headerSize]
   tags.forEach((tag, i) => offsets.push(offsets.at(-1)! + tag.length * 2 + 5 + sizes[i]))
@@ -115,7 +118,8 @@ export function writeDta(data: Data) {
   writer.put(close('K') + open('N'))
   writer.write(8, data.rows.length)
   writer.put(close('N') + open('label'))
-  writer.write(2, 0)
+  writer.write(2, labelSize)
+  writer.put(label)
   writer.put(close('label') + open('timestamp'))
   writer.write(1, 0)
   writer.put(close('timestamp') + close('header'))
@@ -137,7 +141,10 @@ export function writeDta(data: Data) {
       const { type } = data.variables[i]
       const stored = storeValue(value, type)
       if (typeof stored === 'string') writer.put(stored, varWidths[i])
-      else writer.num(type as NumericStorage, stored ?? missing[type as NumericStorage])
+      else {
+        const storage = type as NumericStorage
+        writer.num(storage, numericMissing(stored) ? missing[storage] + (stored?.missing ?? 0) * missingIncrement[storage] : stored)
+      }
     })
   }))
   section('strls', () => {})
@@ -171,7 +178,7 @@ export function readDta(input: Uint8Array<ArrayBuffer>): Data {
   reader.expect(close('K') + open('N'))
   const n = reader.read(8)
   reader.expect(close('N') + open('label'))
-  reader.take(reader.read(2))
+  const label = reader.text(reader.read(2))
   reader.expect(close('label') + open('timestamp'))
   reader.take(reader.read(1))
   reader.expect(close('timestamp') + close('header'))
@@ -244,9 +251,13 @@ export function readDta(input: Uint8Array<ArrayBuffer>): Data {
       const storage = type as NumericStorage
       const value = reader.num(storage)
       if (value === missing[storage]) return null
-      if (value > missing[storage] || !Number.isFinite(value)) throw new Error('DTA 文件含扩展缺失值或超出 Stata 范围的数值。')
+      if (value > missing[storage]) {
+        const code = (value - missing[storage]) / missingIncrement[storage]
+        if (Number.isInteger(code) && code >= 1 && code <= 26) return extendedMissing(code)
+      }
+      if (!Number.isFinite(value) || value > missing[storage]) throw new Error('DTA 文件含超出 Stata 范围的数值。')
       return storeValue(value, storage)
     }))
   })
-  return { variables, rows, sorted: sorting.slice(0, zero).map(i => names[i - 1]), valueLabels }
+  return { variables, rows, ...(label ? { label } : {}), sorted: sorting.slice(0, zero).map(i => names[i - 1]), valueLabels }
 }

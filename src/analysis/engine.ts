@@ -4,8 +4,9 @@ import { diagnostic } from './diagnostics'
 import { formatValue, readFormat } from './displayFormat'
 import { assertNew, dimensions, numeric, sortedData, storeValue, variable, varlist, type Data, type Storage, type Value } from './dataset'
 import { expression, type Obs, type StoredResult } from './expression'
+import { fitResponse, type ResponsePrediction } from './glm'
 import { anova, oneway } from './groupTests'
-import { matrixExpression, type MatrixLookup } from './matrices'
+import { matrixExpression, matrixNames, namedMatrix, type MatrixLookup } from './matrices'
 import { margins } from './margins'
 import { Matrix, independentColumns, inverse } from './linearAlgebra'
 import { confidence, fit, linearCombination, modelResult, type Model } from './models'
@@ -13,10 +14,12 @@ import { hausman, randomEffectsTest } from './panelDiagnostics'
 import { fitPanel } from './panelModels'
 import { operate, operations, sampleFor } from './operations'
 import { chisqTail, displayP, fTail, renderNumber, textResult, type Result } from './results'
-import { estimationResults, modelLikelihood, sameEstimationData, type Stored } from './returned'
+import { estimationResults, modelLikelihood, modelRowMapping, sameEstimationData, type Stored } from './returned'
+import { resample } from './resampling'
+import { dickeyFuller, fitVar, varDiagnostic } from './timeModels'
 import { statistics, stats } from './statistics'
-import { program, values, type Statement } from './script'
-import { allowOptions, Cursor, lex, parse, type Command, isName } from './syntax'
+import { numberList, program, values, type Statement } from './script'
+import { allowOptions, commandNames, Cursor, lex, parse, type Command, isName } from './syntax'
 
 export interface Entry {
   command: string
@@ -25,9 +28,9 @@ export interface Entry {
   error?: string
   replay?: string
 }
-const regressions = new Set(['regress', 'logit', 'probit', 'ivregress', 'areg', 'xtreg', 'newey'])
-const qualifiers = new Set(['list', 'count', 'misstable', 'summarize', 'tabstat', 'tabulate', 'correlate', 'pwcorr', 'ttest',
-  'generate', 'replace', 'egen', 'drop', 'keep', 'regress', 'ivregress', 'logit', 'probit', 'predict', 'areg', 'xtreg', 'assert', 'collapse', 'duplicates', 'newey', 'xtsum', 'ranksum', 'anova', 'oneway', 'recode'])
+const regressions = new Set(['regress', 'logit', 'logistic', 'probit', 'poisson', 'glm', 'ivregress', 'areg', 'xtreg', 'newey'])
+const qualifiers = new Set(['use', 'list', 'count', 'misstable', 'summarize', 'tabstat', 'tabulate', 'correlate', 'pwcorr', 'ttest', 'prtest', 'spearman', 'ktau', 'signrank',
+  'generate', 'replace', 'egen', 'drop', 'keep', 'regress', 'ivregress', 'logit', 'logistic', 'probit', 'poisson', 'glm', 'predict', 'areg', 'xtreg', 'assert', 'collapse', 'duplicates', 'newey', 'xtsum', 'ranksum', 'anova', 'oneway', 'recode', 'margins', 'var', 'dfuller'])
 const grouped = new Set(['list', 'count', 'summarize', 'tabstat', 'tabulate', 'correlate', 'pwcorr', 'ttest', 'egen', 'generate', 'replace', 'assert', 'xtsum'])
 const changesObservations = new Set(['sort', 'gsort', 'reshape', 'collapse', 'duplicates', 'tsset', 'xtset', 'isid'])
 const entryError = (error: unknown) => error instanceof Error ? error.message : String(error)
@@ -36,6 +39,8 @@ export class AnalysisEngine {
   data: Data
   readonly history: Entry[] = []
   private model?: Model
+  private unreplayableReason?: string
+  private lastMargins?: Result['plot']
   private returned: Stored = {}
   private preserved?: Data
   private observationOrder = 0
@@ -51,16 +56,25 @@ export class AnalysisEngine {
   private locals = new Map<string, string>()
   private globals = new Map<string, string>()
   private temporary = new Map<string, string>()
+  private programs = new Map<string, Statement[]>()
+  private programReturns?: Stored
+  private activeArguments?: string[]
   private scriptFiles = new Map<string, string>()
   private rc = 0
   readonly files: SessionFiles
-  constructor(readonly initial: Data) { this.data = initial; this.files = new SessionFiles(initial) }
+  constructor(readonly initial: Data) {
+    this.data = initial
+    this.files = new SessionFiles(initial)
+  }
 
   summary() { return dimensions(this.data) }
   output() {
     return this.history.map(entry => '. ' + entry.command + '\n' + (entry.error ?? entry.results?.map(textResult).join('\n\n') ?? '')).join('\n\n')
   }
-  replay() { return this.history.flatMap(entry => entry.replay ? [entry.replay] : []) }
+  replay() {
+    if (this.unreplayableReason) throw new Error(this.unreplayableReason)
+    return this.history.flatMap(entry => entry.replay ? [entry.replay] : [])
+  }
 
   importScript(name: string, input: string) {
     const key = filename(name, 'do')
@@ -137,21 +151,90 @@ export class AnalysisEngine {
             }
             continue
           }
+          const definition = /^program\s+define\s+([A-Za-z_]\w{0,30})\s*,\s*rclass\n([\s\S]+)\nend$/.exec(command)
+          if (definition) {
+            const [, name, source] = definition
+            if (this.programs.has(name) || commandNames.includes(name)) throw new Error('程序名称已存在：' + name)
+            this.programs.set(name, program(source))
+            this.history.push({ command: line, elapsed: performance.now() - started, replay: line,
+              results: quiet ? undefined : [{ title: 'Program defined', lines: [name] }] })
+            this.rc = 0
+            continue
+          }
           const expanded = this.expand(command)
+          const dropProgram = /^program\s+drop\s+([A-Za-z_]\w{0,30})$/.exec(expanded)
+          if (dropProgram) {
+            if (!this.programs.delete(dropProgram[1])) throw new Error('找不到程序 ' + dropProgram[1] + '。')
+            this.history.push({ command: line, elapsed: performance.now() - started, replay: expanded,
+              results: quiet ? undefined : [{ title: 'Program dropped', lines: [dropProgram[1]] }] })
+            this.rc = 0
+            continue
+          }
+          const name = /^[A-Za-z_]\w*/.exec(expanded)?.[0]
+          const registered = name && this.programs.get(name)
+          if (registered) {
+            if (scriptDepth >= 8) throw new Error('程序或 do 文件最多嵌套调用 8 层。')
+            const parameters = [...this.foreach('in', expanded.slice(name.length))]
+            const oldLocals = this.locals, oldArgs = this.activeArguments, oldReturns = this.programReturns
+            const oldResults = this.returned, oldMatrices = this.returnedMatrices
+            const savedData = this.data, savedModel = this.model
+            const localReturns: Stored = Object.create(null)
+            this.locals = new Map()
+            this.activeArguments = parameters
+            this.programReturns = localReturns
+            const nestedStart = this.history.length
+            let success = false
+            try {
+              success = yield* execute.call(this, registered, true, quiet, scriptDepth + 1, true)
+            } finally {
+              this.locals = oldLocals
+              this.activeArguments = oldArgs
+              this.programReturns = oldReturns
+              this.returned = success ? localReturns : oldResults
+              this.returnedMatrices = success ? new Map() : oldMatrices
+              const nestedEntries = this.history.slice(nestedStart)
+              if (!success && (this.data !== savedData || this.model !== savedModel || nestedEntries.some(entry => entry.replay))) {
+                this.unreplayableReason = '失败程序执行了部分有效步骤，当前会话无法安全复现。'
+              }
+              for (const entry of nestedEntries) delete entry.replay
+            }
+            if (!success && !captured && stop) return false
+            if (success) {
+              this.history.push({ command: line, elapsed: performance.now() - started, replay: expanded,
+                results: quiet ? undefined : [{ title: 'Program: ' + name, returned: localReturns, numeric: localReturns }] })
+              this.rc = 0
+            }
+            continue
+          }
+          const replication = /^(jackknife|bootstrap)\b([^:]*):\s*(.+)$/.exec(expanded)
+          if (replication) {
+            const { model, result } = resample(this.data, parse(replication[1] + replication[2]), parse(replication[3]), this.random, cancelled)
+            this.model = model
+            this.history.push({ command: line, elapsed: performance.now() - started, replay: expanded,
+              results: quiet ? undefined : [result] })
+            this.rc = 0
+            continue
+          }
           const doCommand = /^do\s+(.+)$/.exec(expanded)
           if (doCommand) {
             if (scriptDepth >= 8) throw new Error('do 文件最多嵌套调用 8 层。')
             const args = new Cursor(lex(doCommand[1]))
             const token = args.take()
-            args.done()
+            const parameters: string[] = []
+            while (args.peek()) {
+              const parameter = args.take()
+              if (parameter.kind === 'symbol' || (args.peek() && !args.peek().space)) throw new Error('do 需要以空格分隔的简单参数。')
+              parameters.push(parameter.text)
+            }
             const name = filename(token.text, 'do')
             const content = this.scriptFiles.get(name)
             if (content === undefined) throw new Error('请先导入 do 文件 ' + name + '。')
-            const saved = this.locals
-            this.locals = new Map()
+            const saved = this.locals, savedArguments = this.activeArguments
+            this.locals = new Map(parameters.map((value, index) => [String(index + 1), value]))
+            this.activeArguments = parameters
             try {
               if (!(yield* execute.call(this, program(content), true, quiet, scriptDepth + 1, true)) && !captured && stop) return false
-            } finally { this.locals = saved }
+            } finally { this.locals = saved; this.activeArguments = savedArguments }
             continue
           }
           const { results, replay: recorded } = this.executeLine(expanded)
@@ -207,14 +290,43 @@ export class AnalysisEngine {
     const list = this.expand(raw)
     if (mode === 'in') return [...list.matchAll(/"([^"]*)"|([^\s"]+)/g)].map(token => token[1] ?? token[2])
     const [kind, ...rest] = list.split(/\s+/)
+    if (kind === 'numlist') return numberList(rest.join(' '))
     if (kind === 'varlist') return varlist(this.data, lex(rest.join(' '))).map(index => this.data.variables[index].name)
     if ((kind === 'local' || kind === 'global') && rest.length === 1 && isName(rest[0])) {
       return this.foreach('in', (kind === 'local' ? this.locals : this.globals).get(rest[0]) ?? '')
     }
-    throw new Error('foreach 支持 in、of varlist、of local 或 of global。')
+    throw new Error('foreach 支持 in、of varlist、of numlist、of local 或 of global。')
   }
 
   private executeLine(line: string): { results: Result[]; replay?: string } {
+    const argsBinding = /^args\s+(.+)$/.exec(line)
+    if (argsBinding) {
+      if (!this.activeArguments) throw new Error('args 当前仅支持在程序或导入的 do 文件中使用。')
+      const names = argsBinding[1].trim().split(/\s+/)
+      if (!names.every(isName) || new Set(names).size !== names.length) throw new Error('args 需要不同的局部宏名称。')
+      names.forEach((name, index) => this.locals.set(name, this.activeArguments![index] ?? ''))
+      return { results: [] }
+    }
+    const returnScalar = /^return\s+scalar\s+([A-Za-z_]\w{0,30})\s*=\s*(.+)$/.exec(line)
+    if (returnScalar) {
+      if (!this.programReturns) throw new Error('return scalar 当前仅支持用户 rclass 程序。')
+      this.programReturns[returnScalar[1]] = numeric(this.scalar(lex(returnScalar[2])))
+      return { results: [] }
+    }
+    const list = /^numlist\s+"([^"]+)"$/.exec(line)
+    if (list) {
+      const numlist = numberList(list[1]).join(' ')
+      const result = { title: 'Number list', lines: [numlist], returned: { numlist } }
+      this.setReturned(result)
+      return { results: [result], replay: line }
+    }
+    const unab = /^unab\s+([A-Za-z_]\w{0,30})\s*:\s*(.+)$/.exec(line)
+    if (unab) {
+      const fields = varlist(this.data, lex(unab[2])).map(i => this.data.variables[i].name).join(' ')
+      if (!fields) throw new Error('unab 未匹配变量。')
+      this.locals.set(unab[1], fields)
+      return { results: [{ title: 'Unab', lines: [fields] }], replay: line }
+    }
     const macro = /^(local|global)\s+([A-Za-z_]\w{0,30})(?:\s+(.*)|(?==)(.*))?$/.exec(line)
     if (macro) {
       const raw = (macro[3] ?? macro[4] ?? '').trim()
@@ -222,11 +334,16 @@ export class AnalysisEngine {
       let value: Value = expression ? this.scalar(lex(raw.slice(1))) : raw.startsWith('"') && raw.endsWith('"') ? raw.slice(1, -1) : raw
       if (raw.startsWith(':')) {
         const words = /^:\s*word\s+count\s+(.+)$/.exec(raw)
-        if (!words) throw new Error('当前扩展宏函数只支持 : word count。')
-        value = [...this.foreach('in', words[1])].length
+        const word = /^:\s*word\s+(\d+)\s+of\s+(.+)$/.exec(raw)
+        if (words) value = [...this.foreach('in', words[1])].length
+        else if (word) {
+          const position = Number(word[1])
+          if (!Number.isSafeInteger(position) || position < 1) throw new Error('word # of 需要正整数位置。')
+          value = [...this.foreach('in', word[2])][position - 1] ?? ''
+        } else throw new Error('当前扩展宏函数支持 : word count 和 : word # of。')
       }
       const scope = macro[1] === 'local' ? this.locals : this.globals
-      scope.set(macro[2], value === null ? '.' : String(value))
+      scope.set(macro[2], value === null ? '.' : typeof value === 'object' ? renderNumber(value) : String(value))
       return { results: [{ title: macro[1], lines: [macro[2]] }], replay: line }
     }
     const temporary = /^tempfile\s+(.+)$/.exec(line)
@@ -260,11 +377,14 @@ export class AnalysisEngine {
     const r = this.returned
     let e: Stored | undefined
     let indices: Set<number> | undefined
+    let rowMap: number[] | undefined
     return (kind, key, obs) => {
       if (kind === 'e' && key === 'sample') {
-        if (!model || (!indices && !sameEstimationData(data, model))) throw new Error('当前工作数据无法安全重建 e(sample)。')
+        if (!model) throw new Error('当前工作数据无法安全重建 e(sample)。')
+        rowMap ??= modelRowMapping(data, model, model.method === 'regress')
+        if (!rowMap) throw new Error('当前工作数据无法安全重建 e(sample)。')
         indices ??= new Set(model.sample)
-        return Number(indices.has(obs.index))
+        return Number(indices.has(rowMap[obs.index]))
       }
       if (kind === '_b' || kind === '_se') {
         if (!model) throw new Error('当前没有活动估计结果。')
@@ -294,10 +414,13 @@ export class AnalysisEngine {
   private lookupMatrix: MatrixLookup = name => {
     if (name === 'e(b)' || name === 'e(V)') {
       const model = this.model
-      if (!model || model.omitted?.length || model.termOrder?.some(term => !model.names.includes(term))) {
-        throw new Error('当前仅支持无省略项模型的 ' + name + '。')
-      }
-      return new Matrix(name === 'e(b)' ? [model.coefficients] : model.covariance)
+      if (!model) throw new Error('当前没有活动估计结果。')
+      const terms = model.termOrder ?? model.names
+      const indices = terms.map(term => model.names.indexOf(term))
+      const labels = terms.map((term, index) => indices[index] >= 0 ? term : 'o.' + term)
+      if (name === 'e(b)') return namedMatrix(new Matrix([indices.map(i => model.coefficients[i] ?? 0)]), { columnNames: labels })
+      const covariance = indices.map(i => indices.map(j => model.covariance[i]?.[j] ?? 0))
+      return namedMatrix(new Matrix(covariance), { rowNames: labels, columnNames: labels })
     }
     const matrix = this.matrices.get(name) ?? this.returnedMatrices.get(name)
     if (!matrix) throw new Error('找不到矩阵 ' + name + '。')
@@ -316,6 +439,7 @@ export class AnalysisEngine {
   }
 
   private setReturned(result?: Result) {
+    this.lastMargins = result?.returned?.cmd === 'margins' ? result.plot : undefined
     this.returned = result?.returned ?? {}
     this.returnedMatrices = new Map(Object.entries(result?.matrices ?? {}).map(([key, table]) =>
       ['r(' + key + ')', new Matrix(table.map(row => row.map(cell => cell ?? NaN)))]))
@@ -341,11 +465,16 @@ export class AnalysisEngine {
       }
       return [{ title: name }]
     }
-    if (fileCommands.has(name)) {
+    if (fileCommands.has(name) || name === 'isid' && command.arguments.some(token => token.kind === 'word' && token.text === 'using')) {
       const result = this.files.execute(this.data, command)
       if (result.data !== this.data) {
         result.data.observationOrder = ++this.observationOrder
+        delete result.data.observationIds
         this.data = result.data
+      }
+      if (result.error) {
+        this.unreplayableReason = '会话包含失败但改变数据的 merge assert()，无法安全生成复现脚本。'
+        throw new Error(result.error)
       }
       return [{ title: name, lines: result.lines }]
     }
@@ -368,7 +497,20 @@ export class AnalysisEngine {
         if (args.accept('(')) { name += '(' + args.name() + ')'; args.expect(')') }
         args.done()
         const matrix = this.lookupMatrix(name)
-        return [{ title: 'Matrix ' + name, headers: Array.from({ length: matrix.columns }, (_, i) => 'c' + (i + 1)), rows: matrix.to2DArray().map(row => row.map(cell => Number.isFinite(cell) ? cell : null)) }]
+        const metadata = matrixNames(matrix)
+        return [{ title: 'Matrix ' + name, headers: metadata.columnNames, numeric: metadata, rows: matrix.to2DArray().map(row => row.map(cell => Number.isFinite(cell) ? cell : null)) }]
+      }
+      if (key === 'colnames' || key === 'rownames') {
+        const name = args.name()
+        if (!this.matrices.has(name)) throw new Error('矩阵命名需要会话中的命名矩阵。')
+        const matrix = this.lookupMatrix(name)
+        args.expect('=')
+        const labels: string[] = []
+        while (args.peek()) labels.push(args.name())
+        const columns = key === 'colnames'
+        if (labels.length !== (columns ? matrix.columns : matrix.rows)) throw new Error('名称数须等于矩阵相应维度。')
+        namedMatrix(matrix, columns ? { columnNames: labels } : { rowNames: labels })
+        return [{ title: 'Matrix ' + name, lines: [labels.join(' ')] }]
       }
       args.expect('=')
       const matrix = matrixExpression(command.arguments.slice(args.index), this.lookupMatrix)
@@ -454,14 +596,37 @@ export class AnalysisEngine {
       this.setReturned(output.at(-1))
       return output
     }
+    if (name === 'marginsplot') {
+      allowOptions(command)
+      new Cursor(command.arguments).done()
+      if (!this.lastMargins || this.returned.cmd !== 'margins') throw new Error('当前 marginsplot 需要最近一次 margins 含单个 at() 变量和可用置信区间。')
+      const { field, points, level } = this.lastMargins
+      return [{ title: 'Predictive margins plot', plot: this.lastMargins, numeric: { field, points, level },
+        headers: [field, 'Margin', level + '% lower', level + '% upper'],
+        rows: points.map(point => [point.x, point.estimate, point.lower, point.upper]) }]
+    }
+    if (name === 'dfuller') {
+      const output = dickeyFuller(data, command, selected)
+      this.setReturned(output)
+      return [output]
+    }
+    if (name === 'var') {
+      const { model, result } = fitVar(data, command, selected)
+      this.model = model
+      return [result]
+    }
+    if (name === 'varstable' || name === 'vargranger') return [varDiagnostic(this.model, command)]
     if (name === 'anova') {
+      this.lastMargins = undefined
       const estimated = anova(data, command, selected)
       this.model = estimated.model
       return [estimated.result]
     }
     if (regressions.has(name)) {
-      const model = name === 'areg' || name === 'xtreg' ? fitPanel(data, command, selected) : fit(data, command, selected)
+      const model = name === 'areg' || name === 'xtreg' ? fitPanel(data, command, selected) :
+        name === 'glm' || name === 'poisson' ? fitResponse(data, command, selected) : fit(data, command, selected)
       const result = modelResult(model)
+      this.lastMargins = undefined
       this.model = model
       return [result]
     }
@@ -477,7 +642,7 @@ export class AnalysisEngine {
       this.setReturned(output)
       return [output]
     }
-    if (['predict', 'test', 'lincom', 'estat', 'margins'].includes(name)) {
+    if (['predict', 'test', 'testparm', 'lincom', 'estat', 'margins'].includes(name)) {
       const output = this.post(data, command, selected)
       if (name === 'predict') this.data = data
       else this.setReturned(output)
@@ -512,11 +677,12 @@ export class AnalysisEngine {
   private commitData(data: Data, command: Command) {
     if (data === this.data) return
     const name = command.name
-    if (command.by?.sort || (changesObservations.has(name) &&
+    if (command.by?.sort || (name !== 'sort' && name !== 'gsort' && changesObservations.has(name) &&
       (name !== 'isid' || command.options.has('sort')) &&
       (name !== 'duplicates' || command.arguments[0]?.text === 'drop') &&
       (!['tsset', 'xtset'].includes(name) || command.arguments.length > 0))) {
       data.observationOrder = ++this.observationOrder
+      delete data.observationIds
     }
     this.data = data
   }
@@ -610,18 +776,59 @@ export class AnalysisEngine {
     const args = new Cursor(command.arguments)
     if (command.name === 'margins') {
       if (!sameEstimationData(this.data, model)) throw new Error('工作数据在模型估计后已更改，请重新估计后再计算边际效应。')
-      return margins(model, command)
+      const output = margins(model, command, selected)
+      if (command.options.has('post')) {
+        const table = output.rows!
+        const covariance = output.matrices!.V as number[][]
+        const names = table.map(row => String(row[0]))
+        const allowed = new Set(selected)
+        this.model = { ...model, method: 'margins', names, n: Number(output.returned!.N), modelDf: names.length,
+          termOrder: undefined, omitted: undefined, statistic: null, p: null, ll: undefined, ll0: undefined, r2: undefined,
+          adjR2: undefined, rmse: undefined, robust: false, clusters: undefined, clusterVariable: undefined, vce: 'delta',
+          coefficients: table.map(row => Number(row[1])), covariance,
+          standardErrors: table.map(row => Number(row[2])), pValues: table.map(row => Number(row[4])),
+          intervals: table.map(row => [Number(row[5]), Number(row[6])]), designAt: undefined, marginal: undefined,
+          fitted: () => null, sample: model.sample.filter(row => allowed.has(row)) }
+      }
+      return output
     }
     if (command.name === 'estat') {
       const name = args.name()
       return diagnostic(model, name, command, command.arguments.slice(args.index))
     }
     if (command.name === 'predict') {
-      allowOptions(command, ['xb', 'residuals', 'resid', 'pr', 'stdp', 'stdf'])
-      if (!sameEstimationData(this.data, model)) throw new Error('工作数据在模型估计后已更改，请重新估计后再预测。')
+      if (['bootstrap', 'jackknife'].includes(model.method)) throw new Error('当前不能在重抽样估计后使用 predict。')
+      if (model.method === 'margins') throw new Error('margins, post 之后不能用原模型 predict，请恢复原估计。')
+      const response = model.responseModel
+      const vector = model.vectorSystem
+      if (vector) {
+        allowOptions(command, ['xb', 'residuals', 'resid'], ['equation'])
+        const opts = new Cursor(command.options.get('equation') ?? [])
+        const equation = opts.peek() ? opts.name() : vector.equations[0]
+        opts.done()
+        if (!vector.equations.includes(equation)) throw new Error('找不到 VAR 方程 ' + equation + '。')
+        const residual = command.options.has('residuals') || command.options.has('resid')
+        if (command.options.has('xb') && residual || command.options.has('residuals') && command.options.has('resid')) throw new Error('只能指定一种 VAR 预测结果。')
+        if (!sameEstimationData(this.data, model)) throw new Error('工作数据在 VAR 估计后已更改。')
+        let name = args.name()
+        let type: Storage = 'float'
+        if (name === 'float' || name === 'double') { type = name; name = args.name() }
+        args.done()
+        assertNew(data, name)
+        const selection = new Set(selected)
+        data.rows.forEach((row, index) => row.push(selection.has(index) ? storeValue(vector.prediction(equation, index, residual), type) : null))
+        data.variables.push({ name, type, label: '' })
+        return { title: 'VAR prediction', lines: [name] }
+      }
+      const supported = model.method === 'poisson' ? ['xb', 'n', 'ir'] : ['xb', 'mu', 'pearson', 'deviance']
+      allowOptions(command, response ? supported : ['xb', 'residuals', 'resid', 'pr', 'stdp', 'stdf', 'u', 'ue', 'e', 'xbu'])
+      const rowMap = modelRowMapping(this.data, model, model.method === 'regress')
+      if (!rowMap) throw new Error('工作数据在模型估计后已更改，请重新估计后再预测。')
       const flags = [...command.options.keys()]
       if (flags.length > 1) throw new Error('只能指定一种预测结果。')
       const flag = flags[0]
+      const panelFlag = ['u', 'ue', 'e', 'xbu'].find(type => type === flag) as 'u' | 'ue' | 'e' | 'xbu' | undefined
+      if (panelFlag && !model.panelPrediction) throw new Error('该模型不支持请求的面板预测类型。')
       const binary = ['logit', 'probit'].includes(model.method)
       if (binary ? (flag && !['pr', 'xb', 'stdp'].includes(flag)) : flag === 'pr') throw new Error('当前模型不支持请求的预测类型。')
       let name = args.name()
@@ -637,14 +844,16 @@ export class AnalysisEngine {
       if ((flag === 'stdp' || flag === 'stdf') && !model.designAt) throw new Error('该模型暂不支持 predict, stdp。')
       const sample = new Set(selected)
       data.rows.forEach((row, index) => {
-        let value = sample.has(index) ? model.fitted(index) : null
+        const original = rowMap[index]
+        let value = sample.has(index) ? panelFlag ? model.panelPrediction!(panelFlag, original) : model.fitted(original) : null
+        if (sample.has(index) && response && flag) value = response.predict(flag as ResponsePrediction, original)
         if (sample.has(index) && (flag === 'stdp' || flag === 'stdf' || binary && flag === 'xb')) {
-          const design = model.designAt!(index)
+          const design = model.designAt!(original)
           value = design ? linearCombination(model, design, model.level)[flag === 'stdp' || flag === 'stdf' ? 'se' : 'coefficient'] : null
           if (flag === 'stdf' && value !== null) value = Math.hypot(value, model.rmse!)
         }
         if (value !== null && residual) {
-          const observed = model.observed(index)
+          const observed = model.observed(original)
           value = observed === null ? null : observed - value
         }
         row.push(storeValue(value, storage))
@@ -691,6 +900,34 @@ export class AnalysisEngine {
         rows: [[result.coefficient, result.se, result.stat, result.p, result.lower, result.upper]], numeric: result, returned: { estimate: result.coefficient, se: result.se, p: result.p, lb: result.lower, ub: result.upper, df: model.df ?? null } }
     }
     allowOptions(command)
+    if (args.peek()?.text === '(' || command.name === 'testparm') {
+      const restrictions: { index: number; value: number }[] = []
+      if (command.name === 'testparm') {
+        while (args.peek()) {
+          const token = args.peek()
+          if (token.kind === 'word' && token.text.startsWith('i.')) {
+            args.take()
+            const field = data.variables[variable(data, token.text.slice(2))].name
+            const indices = model.names.flatMap((name, index) => name.endsWith('.' + field) && /^\d+\./.test(name) && !name.includes('#') ? [index] : [])
+            if (!indices.length) throw new Error('没有可检验的分类变量主效应：' + field)
+            indices.forEach(index => restrictions.push({ index, value: 0 }))
+          } else restrictions.push({ index: term(), value: 0 })
+        }
+      } else while (args.accept('(')) {
+        const index = term()
+        args.expect('=')
+        const sign = args.accept('-') ? -1 : (args.accept('+'), 1)
+        const value = args.take()
+        if (value.kind !== 'number' || !Number.isFinite(Number(value.text))) throw new Error('括号内的 test 限制需要有限数值。')
+        args.expect(')')
+        restrictions.push({ index, value: sign * Number(value.text) })
+      }
+      args.done()
+      if (!restrictions.length || new Set(restrictions.map(r => r.index)).size !== restrictions.length) throw new Error('联合检验需要非空且独立的系数限制。')
+      const delta = Matrix.columnVector(restrictions.map(r => model.coefficients[r.index] - r.value))
+      const cov = new Matrix(restrictions.map(left => restrictions.map(right => model.covariance[left.index][right.index])))
+      return this.waldResult(model, delta.transpose().mmul(inverse(cov, 'Wald 检验的协方差')).mmul(delta).get(0, 0), restrictions.length)
+    }
     const first = term()
     let indices = [first]
     let restriction: number[] | undefined

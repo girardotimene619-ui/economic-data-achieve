@@ -1,4 +1,4 @@
-import { isString, numeric, variable, type Data, type Value } from './dataset'
+import { absentValue, isString, numeric, variable, type Data, type Value } from './dataset'
 import { complete, designTerms, modelColumns, response } from './design'
 import { Matrix, decompose, gramInverse, independentColumns, sandwich } from './linearAlgebra'
 import { confidence, inference, wald, type Model } from './models'
@@ -22,9 +22,10 @@ function squaredCorrelation(a: number[], b: number[]) {
 
 export function fitPanel(data: Data, command: Command, selected: number[]): Model {
   const absorbed = command.name === 'areg'
-  allowOptions(command, absorbed ? [] : ['fe', 're'], absorbed ? ['absorb', 'level', 'vce'] : ['level', 'vce'])
-  if (command.options.has('fe') && command.options.has('re')) throw new Error('fe 和 re 不能同时指定。')
-  const random = !absorbed && !command.options.has('fe')
+  allowOptions(command, absorbed ? [] : ['fe', 're', 'be'], absorbed ? ['absorb', 'level', 'vce'] : ['level', 'vce'])
+  if (['fe', 're', 'be'].filter(mode => command.options.has(mode)).length > 1) throw new Error('fe、re 和 be 不能同时指定。')
+  const betweenOnly = command.options.has('be')
+  const random = !absorbed && !betweenOnly && !command.options.has('fe')
   if (command.weight) throw new Error('面板和吸收回归的加权估计暂未支持。')
   const settings = command.options.get('absorb')
   const cursor = new Cursor(settings ?? [])
@@ -39,10 +40,9 @@ export function fitPanel(data: Data, command: Command, selected: number[]): Mode
   if (vce) {
     const variance = new Cursor(vce)
     const mode = variance.name()
-    if (mode === 'cluster') cluster = variable(data, variance.name())
-    else if (mode === 'robust' && !absorbed) cluster = panel
-    else throw new Error('此模型不支持该 vce()。')
-    clusterVce = mode
+    if (mode === 'cluster' && !betweenOnly) { cluster = variable(data, variance.name()); clusterVce = mode }
+    else if (mode === 'robust' && !absorbed && !betweenOnly) { cluster = panel; clusterVce = mode }
+    else if (mode !== 'conventional' || absorbed) throw new Error('此模型不支持该 vce()。')
     variance.done()
   }
   const args = new Cursor(command.arguments)
@@ -55,7 +55,7 @@ export function fitPanel(data: Data, command: Command, selected: number[]): Mode
     const membership = numeric(data.rows[row][panel])
     const value = numeric(dependent.read(row))
     if (membership === null || value === null || !complete(terms, row) ||
-      (cluster !== undefined && (data.rows[row][cluster] === null || data.rows[row][cluster] === ''))) continue
+      (cluster !== undefined && absentValue(data.rows[row][cluster]))) continue
     if (!Number.isSafeInteger(membership) || membership < 0) throw new Error('面板或吸收变量必须是非负整数。')
     const group = groups.get(membership) ?? []
     group.push(y.length)
@@ -81,6 +81,36 @@ export function fitPanel(data: Data, command: Command, selected: number[]): Mode
   }))
   const owner: number[] = []
   entries.forEach((group, i) => group.rows.forEach(row => { owner[row] = i }))
+  if (betweenOnly) {
+    const columns = new Matrix(entries.map(group => group.covariates))
+    const kept = independentColumns(columns, true)
+    const k = kept.length, df = g - k
+    if (df < 1) throw new Error('组间回归没有足够残差自由度。')
+    const design = columns.selection(entries.map((_, i) => i), kept)
+    const meansY = entries.map(group => group.outcome)
+    const estimated = leastSquares(design, meansY, '组间设计矩阵')
+    const mse = estimated.sse / df, tss = moments(meansY).variance! * (g - 1)
+    if (!(mse > 0 && tss > 0)) throw new Error('组间回归存在完全拟合或无组间变异。')
+    const covariance = estimated.bread.mul(mse)
+    const { coefficients } = estimated
+    const level = confidence(command), names = kept.map(i => allColumns[i].name)
+    const inferred = coefficients.map((value, i) => inference(value, covariance.get(i, i), level, df))
+    const xb = (row: number) => complete(terms, row) ? kept.reduce((sum, col, index) => sum + allColumns[col].at(row) * coefficients[index], 0) : null
+    const meanXB = design.mmul(Matrix.columnVector(coefficients)).to1DArray()
+    const observedXB = sample.map(row => xb(row)!)
+    const modelDf = k - 1, statistic = modelDf ? (tss - estimated.sse) / modelDf / mse : null
+    const groupName = data.variables[panel].name
+    const sizes = moments(entries.map(group => group.rows.length))
+    return { method: 'xtreg', outcome: dependent.name, names, coefficients, covariance: covariance.to2DArray(),
+      n, df, modelDf, statistic, p: statistic === null ? null : fTail(statistic, modelDf, df), level, robust: false,
+      standardErrors: inferred.map(item => item.se), intervals: inferred.map(item => [item.lower, item.upper]),
+      pValues: inferred.map(item => item.p), sample, fitted: xb, observed: row => numeric(dependent.read(row)),
+      design: full.map(row => kept.map(i => row[i])), errors: estimated.residuals, intercept: true, unitWeights: true, data,
+      vce: 'between', panel: { name: groupName, groups: g, random: false, min: sizes.min!, max: sizes.max!, mean: n / g,
+        between: squaredCorrelation(meansY, meanXB), overall: squaredCorrelation(y, observedXB),
+        within: squaredCorrelation(withinCentered(), observedXB.map((value, i) => value - meanXB[owner[i]])),
+        sigmaU: Math.sqrt(mse), sigmaE: NaN, rho: NaN } }
+  }
   const withinKept = independentColumns(new Matrix(centered), true)
   const kept = random ? allColumns.map((_, i) => i) : withinKept
   const retained = new Set(kept)
@@ -166,8 +196,24 @@ export function fitPanel(data: Data, command: Command, selected: number[]): Mode
   const lmDenominator = entries.reduce((sum, group) => sum + group.rows.length ** 2, 0) - n
   const lm = random && pooled && pooled.sse > 0 && lmDenominator > 0 ? n ** 2 / (2 * lmDenominator) * Math.max(0,
     entries.reduce((sum, group) => sum + group.rows.reduce((total, i) => total + pooled.residuals[i], 0) ** 2, 0) / pooled.sse - 1) ** 2 : undefined
+  const estimatedEffects = new Map<Value, number>()
+  entries.forEach((group, i) => {
+    const membership = data.rows[sample[group.rows[0]]][panel]
+    const shrink = random ? group.rows.length * effects / (group.rows.length * effects + mse) : 1
+    estimatedEffects.set(membership, groupErrors[i] * shrink)
+  })
+  const panelPrediction: Model['panelPrediction'] = absorbed ? undefined : (kind, row) => {
+    const effect = estimatedEffects.get(data.rows[row][panel]) ?? null
+    if (kind === 'u') return effect
+    const xb = predictions(row)
+    if (xb === null) return null
+    if (kind === 'xbu') return effect === null ? null : xb + effect
+    const observed = numeric(dependent.read(row))
+    if (observed === null) return null
+    return kind === 'ue' ? observed - xb : effect === null ? null : observed - xb - effect
+  }
   return {
-    method: command.name, outcome: dependent.name, names: columns.map(col => col.name), coefficients, covariance: covariance.to2DArray(),
+    method: command.name, panelPrediction, outcome: dependent.name, names: columns.map(col => col.name), coefficients, covariance: covariance.to2DArray(),
     n, df, modelDf, statistic: t, p, level, robust: cluster !== undefined, clusters, omitted, termOrder: allColumns.map(col => col.name),
     randomEffectsLm: lm,
     ...(random ? { vce: clusterVce ?? 'conventional',

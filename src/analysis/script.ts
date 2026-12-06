@@ -43,6 +43,13 @@ export function program(input: string): Statement[] {
         if (!level || !/^}\s*(?:else\s*\{)?$/.test(source)) throw new Error('意外的右花括号：' + source)
         return statements
       }
+      if (/^program\s+define\s/.test(source)) {
+        const definition = [source]
+        while (index < normalized.length && normalized[index] !== 'end') definition.push(normalized[index++])
+        if (normalized[index++] !== 'end') throw new Error('program define 缺少 end。')
+        statements.push({ line: [...definition, 'end'].join('\n') })
+        continue
+      }
       const match = /^(.*?)\s*\{$/.exec(source)
       if (!match) { statements.push({ line: source }); continue }
       const line = match[1].trim()
@@ -70,4 +77,24 @@ export function* values(range: string) {
   const first = Number(match[1]), last = Number(match[3]), step = Number(match[2] ?? 1)
   if (![first, last, step].every(value => Number.isSafeInteger(value) && Math.abs(value) <= 2147483620) || !step) throw new Error('forvalues 的整数范围或步长无效。')
   for (let n = first; step > 0 ? n <= last : n >= last; n += step) yield String(n)
+}
+
+export function numberList(input: string) {
+  const chunks = input.match(/-?\d+\s*\(\s*-?\d+\s*\)\s*-?\d+|-?\d+\s*\/\s*-?\d+|-?\d+/g) ?? []
+  if (!chunks.length || chunks.join('').replace(/\s/g, '') !== input.replace(/\s/g, '')) {
+    throw new Error('当前 numlist 只支持整数，以及 start/end 或 start(step)end。')
+  }
+  const result: string[] = []
+  for (const chunk of chunks) {
+    if (/^-?\d+$/.test(chunk)) {
+      const number = Number(chunk)
+      if (!Number.isSafeInteger(number)) throw new Error('numlist 整数超出范围。')
+      result.push(String(number))
+    } else for (const value of values(chunk)) {
+      result.push(value)
+      if (result.length > 10000) throw new Error('numlist 最多支持 10,000 个元素。')
+    }
+    if (result.length > 10000) throw new Error('numlist 最多支持 10,000 个元素。')
+  }
+  return result
 }

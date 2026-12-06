@@ -1,0 +1,267 @@
+# Stata 扩展测试缺陷报告
+
+按附件编号在 Vite 生产构建的网页界面提交全部 240 条。初次执行使用 GitHub main 的 `a866d84c30734b900511f117adb342d84b7c1bfe`。基线有 52 项通过、36 项未达到最终对照、97 项缺实现、55 项依赖受阻。基线的 36 项包含新证据字段未采集的场景，例如 T164 只探测了 e(N)，与实际观察到的错误分开记录。最终 240 项通过、失败/阻塞/未运行均为 0。[基线对照](stata-expansion/baseline.json) · [最终对照](stata-expansion/final.json)
+
+## 已确认并修复的行为缺陷
+
+| 根因 | 编号及最小复现 | 基线实际与标准预期 | 修复与状态 |
+| --- | --- | --- | --- |
+| D01 · 高 | T001，时间为 1、2、5 时执行 `tsset t, delta(2)` | 基线接受非法周期并留下声明。官方要求每个面板的时间值属于同一个相位，允许跳期。 | 按整数余数验证每组相位后提交，失败保留原状态。T001–010 和额外负时间回归通过。[tsset](https://www.stata.com/manuals/tstsset.pdf#page=4) · [源码](../src/analysis/operations.ts) |
+| D02 · 高 | T061–067，`ttest x == y` 后查询 `r(mu_1)` | 基线返回配对差值均值 2 和标准差 1。第一、第二样本各自统计应分别返回，此例第一样本均值为 8.333333333，标准差为 4.041451884。 | 用同一对完整样本分别求样本和差的统计量、CI 和概率。T061–067 及选择性缺失回归通过。[ttest Stored results](https://www.stata.com/manuals/rttest.pdf#page=10) · [源码](../src/analysis/statistics.ts) |
+| D03 · 高 | T098–100，`regress y x z if id<=12`、`gsort -id` 后执行 `generate byte used = e(sample)` | 基线拒绝重建估计样本和后续预测。重排前后应按观测身份识别同一批样本，排序后期望前六个标记为 0。 | OLS 保存稳定身份并将预测对回原估计行。T096–100 和重复协变量回归通过。工作数据发生实质变化时保持明确拒绝。[regress postestimation](https://www.stata.com/manuals/rregresspostestimation.pdf) · [源码](../src/analysis/returned.ts) |
+
+## 已确认的功能缺口与预期修订
+
+- 数据与语法。T006–007、T011–020 原来缺组合/季节算符或日期函数，T021–031 缺扩展缺失，T041–058 缺会话文件或元数据选项。DTA 在 pandas 端独立解码，T046 核对失败后的完整状态码，后续用例不从该状态继续。均通过。[merge 失败行为](https://www.stata.com/manuals/dmerge.pdf#page=5) · [DTA 格式](https://www.stata.com/help.cgi?dta_118)
+- 检验和模型。T069–080、T083–095、T101–120、T141–180 的缺失选项已按限定范围实现。T142/T143/T153/T154/T156/T159 的旧第一阶段摘要可正常返回，缺的是系数及工具变量名称证据。T164 的跨面板聚类原本会拒绝，最终增加了活动模型的簇变量和样本量核验。T111/T112 使用 Stata 分类表的行列方向比较，换轴后混淆矩阵与附件一致。[IV 后估计](https://www.stata.com/manuals/rivregresspostestimation.pdf) · [Logit 后估计](https://www.stata.com/manuals/rlogitpostestimation.pdf)
+- 图形、脚本和扩展计量。T139、T181–200、T201–220、T221–240 的基础功能已通过。GLM 的稳健和簇协方差以官方最大似然的有限样本规则对照，另计算完整得分外积。使用 25–250 有效观测的 Fuller 临界值表插值，并以手册 Example 1/2 与公开原生例核对插值。无截距的 ADF 不返回适用范围之外的概率。bootstrap 使用浏览器随机流并独立验算每次抽样。[GLM 方差](https://www.stata.com/manuals/rglm.pdf#page=18) · [_robust](https://www.stata.com/manuals/p_robust.pdf) · [ADF 手册](https://www.stata.com/manuals/tsdfuller.pdf#page=4) · [Fuller 表](https://econometrics.pressbooks.sunycreate.cloud/chapter/chapter-17-random-walks-unit-roots-and-cointegration/) · [Stata 无截距例](https://blog.stata.com/2016/09/06/cointegration-or-spurious-regression/) · [Stata 有截距例](https://www.stata.com/statalist/archive/2011-11/msg00883.html)
+- T140 是一处验收语法差异。附件将 `if` 放在 `, dydx(x)` 后。原命令在基线和最终均拒绝。最终以 `margins if x>=0, dydx(x)` 验证同一子样本，数值通过。本项没有引入非原生的语法。[margins Syntax](https://www.stata.com/manuals/rmargins.pdf#page=4)
+
+最终无遗留失败编号。仍未支持的组合、更多官方返回量及产品范围见剩余功能清单。没有以浏览器成功执行代替独立数值检查，也未在当前环境运行原生 Stata。[剩余清单](STATA_REMAINING_COMPATIBILITY.md) · [独立参考](../tests/stata/expansion/reference.py)
+
+## 完整编号索引
+
+基线与最终浏览器原始记录包含命令、准备步骤、界面文本、Worker 结果及取证探针。各批 gzip 保存原始 JSON。编号的输入和附件原预期在 manifest，最终判断与 SHA-256 在对照 JSON。[命令与预期](../tests/stata/expansion/manifest.json) · [第一次逐项差异](stata-expansion/baseline.json) · [最终逐项检查](stata-expansion/final.json)
+
+| 编号 | 批次 | 初次对照 | 最终对照 | 原始输出 |
+| --- | --- | --- | --- | --- |
+| T001 | 01 | FAIL | PASS | [初次](stata-expansion/logs/baseline/batch-01.json.gz) · [最终](stata-expansion/logs/final/batch-01.json.gz) |
+| T002 | 01 | PASS | PASS | [初次](stata-expansion/logs/baseline/batch-01.json.gz) · [最终](stata-expansion/logs/final/batch-01.json.gz) |
+| T003 | 01 | PASS | PASS | [初次](stata-expansion/logs/baseline/batch-01.json.gz) · [最终](stata-expansion/logs/final/batch-01.json.gz) |
+| T004 | 01 | PASS | PASS | [初次](stata-expansion/logs/baseline/batch-01.json.gz) · [最终](stata-expansion/logs/final/batch-01.json.gz) |
+| T005 | 01 | PASS | PASS | [初次](stata-expansion/logs/baseline/batch-01.json.gz) · [最终](stata-expansion/logs/final/batch-01.json.gz) |
+| T006 | 01 | FAIL | PASS | [初次](stata-expansion/logs/baseline/batch-01.json.gz) · [最终](stata-expansion/logs/final/batch-01.json.gz) |
+| T007 | 01 | FAIL | PASS | [初次](stata-expansion/logs/baseline/batch-01.json.gz) · [最终](stata-expansion/logs/final/batch-01.json.gz) |
+| T008 | 01 | PASS | PASS | [初次](stata-expansion/logs/baseline/batch-01.json.gz) · [最终](stata-expansion/logs/final/batch-01.json.gz) |
+| T009 | 01 | PASS | PASS | [初次](stata-expansion/logs/baseline/batch-01.json.gz) · [最终](stata-expansion/logs/final/batch-01.json.gz) |
+| T010 | 01 | PASS | PASS | [初次](stata-expansion/logs/baseline/batch-01.json.gz) · [最终](stata-expansion/logs/final/batch-01.json.gz) |
+| T011 | 01 | UNIMPLEMENTED | PASS | [初次](stata-expansion/logs/baseline/batch-01.json.gz) · [最终](stata-expansion/logs/final/batch-01.json.gz) |
+| T012 | 01 | UNIMPLEMENTED | PASS | [初次](stata-expansion/logs/baseline/batch-01.json.gz) · [最终](stata-expansion/logs/final/batch-01.json.gz) |
+| T013 | 01 | UNIMPLEMENTED | PASS | [初次](stata-expansion/logs/baseline/batch-01.json.gz) · [最终](stata-expansion/logs/final/batch-01.json.gz) |
+| T014 | 01 | UNIMPLEMENTED | PASS | [初次](stata-expansion/logs/baseline/batch-01.json.gz) · [最终](stata-expansion/logs/final/batch-01.json.gz) |
+| T015 | 01 | UNIMPLEMENTED | PASS | [初次](stata-expansion/logs/baseline/batch-01.json.gz) · [最终](stata-expansion/logs/final/batch-01.json.gz) |
+| T016 | 01 | UNIMPLEMENTED | PASS | [初次](stata-expansion/logs/baseline/batch-01.json.gz) · [最终](stata-expansion/logs/final/batch-01.json.gz) |
+| T017 | 01 | UNIMPLEMENTED | PASS | [初次](stata-expansion/logs/baseline/batch-01.json.gz) · [最终](stata-expansion/logs/final/batch-01.json.gz) |
+| T018 | 01 | UNIMPLEMENTED | PASS | [初次](stata-expansion/logs/baseline/batch-01.json.gz) · [最终](stata-expansion/logs/final/batch-01.json.gz) |
+| T019 | 01 | UNIMPLEMENTED | PASS | [初次](stata-expansion/logs/baseline/batch-01.json.gz) · [最终](stata-expansion/logs/final/batch-01.json.gz) |
+| T020 | 01 | UNIMPLEMENTED | PASS | [初次](stata-expansion/logs/baseline/batch-01.json.gz) · [最终](stata-expansion/logs/final/batch-01.json.gz) |
+| T021 | 02 | UNIMPLEMENTED | PASS | [初次](stata-expansion/logs/baseline/batch-02.json.gz) · [最终](stata-expansion/logs/final/batch-02.json.gz) |
+| T022 | 02 | BLOCKED | PASS | [初次](stata-expansion/logs/baseline/batch-02.json.gz) · [最终](stata-expansion/logs/final/batch-02.json.gz) |
+| T023 | 02 | BLOCKED | PASS | [初次](stata-expansion/logs/baseline/batch-02.json.gz) · [最终](stata-expansion/logs/final/batch-02.json.gz) |
+| T024 | 02 | BLOCKED | PASS | [初次](stata-expansion/logs/baseline/batch-02.json.gz) · [最终](stata-expansion/logs/final/batch-02.json.gz) |
+| T025 | 02 | BLOCKED | PASS | [初次](stata-expansion/logs/baseline/batch-02.json.gz) · [最终](stata-expansion/logs/final/batch-02.json.gz) |
+| T026 | 02 | BLOCKED | PASS | [初次](stata-expansion/logs/baseline/batch-02.json.gz) · [最终](stata-expansion/logs/final/batch-02.json.gz) |
+| T027 | 02 | BLOCKED | PASS | [初次](stata-expansion/logs/baseline/batch-02.json.gz) · [最终](stata-expansion/logs/final/batch-02.json.gz) |
+| T028 | 02 | BLOCKED | PASS | [初次](stata-expansion/logs/baseline/batch-02.json.gz) · [最终](stata-expansion/logs/final/batch-02.json.gz) |
+| T029 | 02 | BLOCKED | PASS | [初次](stata-expansion/logs/baseline/batch-02.json.gz) · [最终](stata-expansion/logs/final/batch-02.json.gz) |
+| T030 | 02 | BLOCKED | PASS | [初次](stata-expansion/logs/baseline/batch-02.json.gz) · [最终](stata-expansion/logs/final/batch-02.json.gz) |
+| T031 | 02 | BLOCKED | PASS | [初次](stata-expansion/logs/baseline/batch-02.json.gz) · [最终](stata-expansion/logs/final/batch-02.json.gz) |
+| T032 | 02 | UNIMPLEMENTED | PASS | [初次](stata-expansion/logs/baseline/batch-02.json.gz) · [最终](stata-expansion/logs/final/batch-02.json.gz) |
+| T033 | 02 | UNIMPLEMENTED | PASS | [初次](stata-expansion/logs/baseline/batch-02.json.gz) · [最终](stata-expansion/logs/final/batch-02.json.gz) |
+| T034 | 02 | PASS | PASS | [初次](stata-expansion/logs/baseline/batch-02.json.gz) · [最终](stata-expansion/logs/final/batch-02.json.gz) |
+| T035 | 02 | UNIMPLEMENTED | PASS | [初次](stata-expansion/logs/baseline/batch-02.json.gz) · [最终](stata-expansion/logs/final/batch-02.json.gz) |
+| T036 | 02 | PASS | PASS | [初次](stata-expansion/logs/baseline/batch-02.json.gz) · [最终](stata-expansion/logs/final/batch-02.json.gz) |
+| T037 | 02 | UNIMPLEMENTED | PASS | [初次](stata-expansion/logs/baseline/batch-02.json.gz) · [最终](stata-expansion/logs/final/batch-02.json.gz) |
+| T038 | 02 | PASS | PASS | [初次](stata-expansion/logs/baseline/batch-02.json.gz) · [最终](stata-expansion/logs/final/batch-02.json.gz) |
+| T039 | 02 | UNIMPLEMENTED | PASS | [初次](stata-expansion/logs/baseline/batch-02.json.gz) · [最终](stata-expansion/logs/final/batch-02.json.gz) |
+| T040 | 02 | PASS | PASS | [初次](stata-expansion/logs/baseline/batch-02.json.gz) · [最终](stata-expansion/logs/final/batch-02.json.gz) |
+| T041 | 03 | UNIMPLEMENTED | PASS | [初次](stata-expansion/logs/baseline/batch-03.json.gz) · [最终](stata-expansion/logs/final/batch-03.json.gz) |
+| T042 | 03 | UNIMPLEMENTED | PASS | [初次](stata-expansion/logs/baseline/batch-03.json.gz) · [最终](stata-expansion/logs/final/batch-03.json.gz) |
+| T043 | 03 | BLOCKED | PASS | [初次](stata-expansion/logs/baseline/batch-03.json.gz) · [最终](stata-expansion/logs/final/batch-03.json.gz) |
+| T044 | 03 | UNIMPLEMENTED | PASS | [初次](stata-expansion/logs/baseline/batch-03.json.gz) · [最终](stata-expansion/logs/final/batch-03.json.gz) |
+| T045 | 03 | UNIMPLEMENTED | PASS | [初次](stata-expansion/logs/baseline/batch-03.json.gz) · [最终](stata-expansion/logs/final/batch-03.json.gz) |
+| T046 | 03 | FAIL | PASS | [初次](stata-expansion/logs/baseline/batch-03.json.gz) · [最终](stata-expansion/logs/final/batch-03.json.gz) |
+| T047 | 03 | UNIMPLEMENTED | PASS | [初次](stata-expansion/logs/baseline/batch-03.json.gz) · [最终](stata-expansion/logs/final/batch-03.json.gz) |
+| T048 | 03 | UNIMPLEMENTED | PASS | [初次](stata-expansion/logs/baseline/batch-03.json.gz) · [最终](stata-expansion/logs/final/batch-03.json.gz) |
+| T049 | 03 | UNIMPLEMENTED | PASS | [初次](stata-expansion/logs/baseline/batch-03.json.gz) · [最终](stata-expansion/logs/final/batch-03.json.gz) |
+| T050 | 03 | FAIL | PASS | [初次](stata-expansion/logs/baseline/batch-03.json.gz) · [最终](stata-expansion/logs/final/batch-03.json.gz) |
+| T051 | 03 | FAIL | PASS | [初次](stata-expansion/logs/baseline/batch-03.json.gz) · [最终](stata-expansion/logs/final/batch-03.json.gz) |
+| T052 | 03 | BLOCKED | PASS | [初次](stata-expansion/logs/baseline/batch-03.json.gz) · [最终](stata-expansion/logs/final/batch-03.json.gz) |
+| T053 | 03 | BLOCKED | PASS | [初次](stata-expansion/logs/baseline/batch-03.json.gz) · [最终](stata-expansion/logs/final/batch-03.json.gz) |
+| T054 | 03 | FAIL | PASS | [初次](stata-expansion/logs/baseline/batch-03.json.gz) · [最终](stata-expansion/logs/final/batch-03.json.gz) |
+| T055 | 03 | BLOCKED | PASS | [初次](stata-expansion/logs/baseline/batch-03.json.gz) · [最终](stata-expansion/logs/final/batch-03.json.gz) |
+| T056 | 03 | BLOCKED | PASS | [初次](stata-expansion/logs/baseline/batch-03.json.gz) · [最终](stata-expansion/logs/final/batch-03.json.gz) |
+| T057 | 03 | BLOCKED | PASS | [初次](stata-expansion/logs/baseline/batch-03.json.gz) · [最终](stata-expansion/logs/final/batch-03.json.gz) |
+| T058 | 03 | BLOCKED | PASS | [初次](stata-expansion/logs/baseline/batch-03.json.gz) · [最终](stata-expansion/logs/final/batch-03.json.gz) |
+| T059 | 03 | PASS | PASS | [初次](stata-expansion/logs/baseline/batch-03.json.gz) · [最终](stata-expansion/logs/final/batch-03.json.gz) |
+| T060 | 03 | PASS | PASS | [初次](stata-expansion/logs/baseline/batch-03.json.gz) · [最终](stata-expansion/logs/final/batch-03.json.gz) |
+| T061 | 04 | FAIL | PASS | [初次](stata-expansion/logs/baseline/batch-04.json.gz) · [最终](stata-expansion/logs/final/batch-04.json.gz) |
+| T062 | 04 | UNIMPLEMENTED | PASS | [初次](stata-expansion/logs/baseline/batch-04.json.gz) · [最终](stata-expansion/logs/final/batch-04.json.gz) |
+| T063 | 04 | FAIL | PASS | [初次](stata-expansion/logs/baseline/batch-04.json.gz) · [最终](stata-expansion/logs/final/batch-04.json.gz) |
+| T064 | 04 | UNIMPLEMENTED | PASS | [初次](stata-expansion/logs/baseline/batch-04.json.gz) · [最终](stata-expansion/logs/final/batch-04.json.gz) |
+| T065 | 04 | PASS | PASS | [初次](stata-expansion/logs/baseline/batch-04.json.gz) · [最终](stata-expansion/logs/final/batch-04.json.gz) |
+| T066 | 04 | UNIMPLEMENTED | PASS | [初次](stata-expansion/logs/baseline/batch-04.json.gz) · [最终](stata-expansion/logs/final/batch-04.json.gz) |
+| T067 | 04 | FAIL | PASS | [初次](stata-expansion/logs/baseline/batch-04.json.gz) · [最终](stata-expansion/logs/final/batch-04.json.gz) |
+| T068 | 04 | PASS | PASS | [初次](stata-expansion/logs/baseline/batch-04.json.gz) · [最终](stata-expansion/logs/final/batch-04.json.gz) |
+| T069 | 04 | UNIMPLEMENTED | PASS | [初次](stata-expansion/logs/baseline/batch-04.json.gz) · [最终](stata-expansion/logs/final/batch-04.json.gz) |
+| T070 | 04 | UNIMPLEMENTED | PASS | [初次](stata-expansion/logs/baseline/batch-04.json.gz) · [最终](stata-expansion/logs/final/batch-04.json.gz) |
+| T071 | 04 | UNIMPLEMENTED | PASS | [初次](stata-expansion/logs/baseline/batch-04.json.gz) · [最终](stata-expansion/logs/final/batch-04.json.gz) |
+| T072 | 04 | UNIMPLEMENTED | PASS | [初次](stata-expansion/logs/baseline/batch-04.json.gz) · [最终](stata-expansion/logs/final/batch-04.json.gz) |
+| T073 | 04 | UNIMPLEMENTED | PASS | [初次](stata-expansion/logs/baseline/batch-04.json.gz) · [最终](stata-expansion/logs/final/batch-04.json.gz) |
+| T074 | 04 | UNIMPLEMENTED | PASS | [初次](stata-expansion/logs/baseline/batch-04.json.gz) · [最终](stata-expansion/logs/final/batch-04.json.gz) |
+| T075 | 04 | PASS | PASS | [初次](stata-expansion/logs/baseline/batch-04.json.gz) · [最终](stata-expansion/logs/final/batch-04.json.gz) |
+| T076 | 04 | PASS | PASS | [初次](stata-expansion/logs/baseline/batch-04.json.gz) · [最终](stata-expansion/logs/final/batch-04.json.gz) |
+| T077 | 04 | UNIMPLEMENTED | PASS | [初次](stata-expansion/logs/baseline/batch-04.json.gz) · [最终](stata-expansion/logs/final/batch-04.json.gz) |
+| T078 | 04 | UNIMPLEMENTED | PASS | [初次](stata-expansion/logs/baseline/batch-04.json.gz) · [最终](stata-expansion/logs/final/batch-04.json.gz) |
+| T079 | 04 | UNIMPLEMENTED | PASS | [初次](stata-expansion/logs/baseline/batch-04.json.gz) · [最终](stata-expansion/logs/final/batch-04.json.gz) |
+| T080 | 04 | UNIMPLEMENTED | PASS | [初次](stata-expansion/logs/baseline/batch-04.json.gz) · [最终](stata-expansion/logs/final/batch-04.json.gz) |
+| T081 | 05 | PASS | PASS | [初次](stata-expansion/logs/baseline/batch-05.json.gz) · [最终](stata-expansion/logs/final/batch-05.json.gz) |
+| T082 | 05 | PASS | PASS | [初次](stata-expansion/logs/baseline/batch-05.json.gz) · [最终](stata-expansion/logs/final/batch-05.json.gz) |
+| T083 | 05 | FAIL | PASS | [初次](stata-expansion/logs/baseline/batch-05.json.gz) · [最终](stata-expansion/logs/final/batch-05.json.gz) |
+| T084 | 05 | PASS | PASS | [初次](stata-expansion/logs/baseline/batch-05.json.gz) · [最终](stata-expansion/logs/final/batch-05.json.gz) |
+| T085 | 05 | FAIL | PASS | [初次](stata-expansion/logs/baseline/batch-05.json.gz) · [最终](stata-expansion/logs/final/batch-05.json.gz) |
+| T086 | 05 | FAIL | PASS | [初次](stata-expansion/logs/baseline/batch-05.json.gz) · [最终](stata-expansion/logs/final/batch-05.json.gz) |
+| T087 | 05 | BLOCKED | PASS | [初次](stata-expansion/logs/baseline/batch-05.json.gz) · [最终](stata-expansion/logs/final/batch-05.json.gz) |
+| T088 | 05 | BLOCKED | PASS | [初次](stata-expansion/logs/baseline/batch-05.json.gz) · [最终](stata-expansion/logs/final/batch-05.json.gz) |
+| T089 | 05 | BLOCKED | PASS | [初次](stata-expansion/logs/baseline/batch-05.json.gz) · [最终](stata-expansion/logs/final/batch-05.json.gz) |
+| T090 | 05 | FAIL | PASS | [初次](stata-expansion/logs/baseline/batch-05.json.gz) · [最终](stata-expansion/logs/final/batch-05.json.gz) |
+| T091 | 05 | PASS | PASS | [初次](stata-expansion/logs/baseline/batch-05.json.gz) · [最终](stata-expansion/logs/final/batch-05.json.gz) |
+| T092 | 05 | UNIMPLEMENTED | PASS | [初次](stata-expansion/logs/baseline/batch-05.json.gz) · [最终](stata-expansion/logs/final/batch-05.json.gz) |
+| T093 | 05 | PASS | PASS | [初次](stata-expansion/logs/baseline/batch-05.json.gz) · [最终](stata-expansion/logs/final/batch-05.json.gz) |
+| T094 | 05 | UNIMPLEMENTED | PASS | [初次](stata-expansion/logs/baseline/batch-05.json.gz) · [最终](stata-expansion/logs/final/batch-05.json.gz) |
+| T095 | 05 | UNIMPLEMENTED | PASS | [初次](stata-expansion/logs/baseline/batch-05.json.gz) · [最终](stata-expansion/logs/final/batch-05.json.gz) |
+| T096 | 05 | PASS | PASS | [初次](stata-expansion/logs/baseline/batch-05.json.gz) · [最终](stata-expansion/logs/final/batch-05.json.gz) |
+| T097 | 05 | PASS | PASS | [初次](stata-expansion/logs/baseline/batch-05.json.gz) · [最终](stata-expansion/logs/final/batch-05.json.gz) |
+| T098 | 05 | FAIL | PASS | [初次](stata-expansion/logs/baseline/batch-05.json.gz) · [最终](stata-expansion/logs/final/batch-05.json.gz) |
+| T099 | 05 | FAIL | PASS | [初次](stata-expansion/logs/baseline/batch-05.json.gz) · [最终](stata-expansion/logs/final/batch-05.json.gz) |
+| T100 | 05 | FAIL | PASS | [初次](stata-expansion/logs/baseline/batch-05.json.gz) · [最终](stata-expansion/logs/final/batch-05.json.gz) |
+| T101 | 06 | UNIMPLEMENTED | PASS | [初次](stata-expansion/logs/baseline/batch-06.json.gz) · [最终](stata-expansion/logs/final/batch-06.json.gz) |
+| T102 | 06 | UNIMPLEMENTED | PASS | [初次](stata-expansion/logs/baseline/batch-06.json.gz) · [最终](stata-expansion/logs/final/batch-06.json.gz) |
+| T103 | 06 | UNIMPLEMENTED | PASS | [初次](stata-expansion/logs/baseline/batch-06.json.gz) · [最终](stata-expansion/logs/final/batch-06.json.gz) |
+| T104 | 06 | UNIMPLEMENTED | PASS | [初次](stata-expansion/logs/baseline/batch-06.json.gz) · [最终](stata-expansion/logs/final/batch-06.json.gz) |
+| T105 | 06 | UNIMPLEMENTED | PASS | [初次](stata-expansion/logs/baseline/batch-06.json.gz) · [最终](stata-expansion/logs/final/batch-06.json.gz) |
+| T106 | 06 | UNIMPLEMENTED | PASS | [初次](stata-expansion/logs/baseline/batch-06.json.gz) · [最终](stata-expansion/logs/final/batch-06.json.gz) |
+| T107 | 06 | UNIMPLEMENTED | PASS | [初次](stata-expansion/logs/baseline/batch-06.json.gz) · [最终](stata-expansion/logs/final/batch-06.json.gz) |
+| T108 | 06 | UNIMPLEMENTED | PASS | [初次](stata-expansion/logs/baseline/batch-06.json.gz) · [最终](stata-expansion/logs/final/batch-06.json.gz) |
+| T109 | 06 | BLOCKED | PASS | [初次](stata-expansion/logs/baseline/batch-06.json.gz) · [最终](stata-expansion/logs/final/batch-06.json.gz) |
+| T110 | 06 | BLOCKED | PASS | [初次](stata-expansion/logs/baseline/batch-06.json.gz) · [最终](stata-expansion/logs/final/batch-06.json.gz) |
+| T111 | 06 | BLOCKED | PASS | [初次](stata-expansion/logs/baseline/batch-06.json.gz) · [最终](stata-expansion/logs/final/batch-06.json.gz) |
+| T112 | 06 | BLOCKED | PASS | [初次](stata-expansion/logs/baseline/batch-06.json.gz) · [最终](stata-expansion/logs/final/batch-06.json.gz) |
+| T113 | 06 | PASS | PASS | [初次](stata-expansion/logs/baseline/batch-06.json.gz) · [最终](stata-expansion/logs/final/batch-06.json.gz) |
+| T114 | 06 | PASS | PASS | [初次](stata-expansion/logs/baseline/batch-06.json.gz) · [最终](stata-expansion/logs/final/batch-06.json.gz) |
+| T115 | 06 | PASS | PASS | [初次](stata-expansion/logs/baseline/batch-06.json.gz) · [最终](stata-expansion/logs/final/batch-06.json.gz) |
+| T116 | 06 | UNIMPLEMENTED | PASS | [初次](stata-expansion/logs/baseline/batch-06.json.gz) · [最终](stata-expansion/logs/final/batch-06.json.gz) |
+| T117 | 06 | FAIL | PASS | [初次](stata-expansion/logs/baseline/batch-06.json.gz) · [最终](stata-expansion/logs/final/batch-06.json.gz) |
+| T118 | 06 | UNIMPLEMENTED | PASS | [初次](stata-expansion/logs/baseline/batch-06.json.gz) · [最终](stata-expansion/logs/final/batch-06.json.gz) |
+| T119 | 06 | UNIMPLEMENTED | PASS | [初次](stata-expansion/logs/baseline/batch-06.json.gz) · [最终](stata-expansion/logs/final/batch-06.json.gz) |
+| T120 | 06 | UNIMPLEMENTED | PASS | [初次](stata-expansion/logs/baseline/batch-06.json.gz) · [最终](stata-expansion/logs/final/batch-06.json.gz) |
+| T121 | 07 | PASS | PASS | [初次](stata-expansion/logs/baseline/batch-07.json.gz) · [最终](stata-expansion/logs/final/batch-07.json.gz) |
+| T122 | 07 | PASS | PASS | [初次](stata-expansion/logs/baseline/batch-07.json.gz) · [最终](stata-expansion/logs/final/batch-07.json.gz) |
+| T123 | 07 | PASS | PASS | [初次](stata-expansion/logs/baseline/batch-07.json.gz) · [最终](stata-expansion/logs/final/batch-07.json.gz) |
+| T124 | 07 | PASS | PASS | [初次](stata-expansion/logs/baseline/batch-07.json.gz) · [最终](stata-expansion/logs/final/batch-07.json.gz) |
+| T125 | 07 | PASS | PASS | [初次](stata-expansion/logs/baseline/batch-07.json.gz) · [最终](stata-expansion/logs/final/batch-07.json.gz) |
+| T126 | 07 | PASS | PASS | [初次](stata-expansion/logs/baseline/batch-07.json.gz) · [最终](stata-expansion/logs/final/batch-07.json.gz) |
+| T127 | 07 | PASS | PASS | [初次](stata-expansion/logs/baseline/batch-07.json.gz) · [最终](stata-expansion/logs/final/batch-07.json.gz) |
+| T128 | 07 | PASS | PASS | [初次](stata-expansion/logs/baseline/batch-07.json.gz) · [最终](stata-expansion/logs/final/batch-07.json.gz) |
+| T129 | 07 | UNIMPLEMENTED | PASS | [初次](stata-expansion/logs/baseline/batch-07.json.gz) · [最终](stata-expansion/logs/final/batch-07.json.gz) |
+| T130 | 07 | UNIMPLEMENTED | PASS | [初次](stata-expansion/logs/baseline/batch-07.json.gz) · [最终](stata-expansion/logs/final/batch-07.json.gz) |
+| T131 | 07 | FAIL | PASS | [初次](stata-expansion/logs/baseline/batch-07.json.gz) · [最终](stata-expansion/logs/final/batch-07.json.gz) |
+| T132 | 07 | UNIMPLEMENTED | PASS | [初次](stata-expansion/logs/baseline/batch-07.json.gz) · [最终](stata-expansion/logs/final/batch-07.json.gz) |
+| T133 | 07 | UNIMPLEMENTED | PASS | [初次](stata-expansion/logs/baseline/batch-07.json.gz) · [最终](stata-expansion/logs/final/batch-07.json.gz) |
+| T134 | 07 | UNIMPLEMENTED | PASS | [初次](stata-expansion/logs/baseline/batch-07.json.gz) · [最终](stata-expansion/logs/final/batch-07.json.gz) |
+| T135 | 07 | UNIMPLEMENTED | PASS | [初次](stata-expansion/logs/baseline/batch-07.json.gz) · [最终](stata-expansion/logs/final/batch-07.json.gz) |
+| T136 | 07 | BLOCKED | PASS | [初次](stata-expansion/logs/baseline/batch-07.json.gz) · [最终](stata-expansion/logs/final/batch-07.json.gz) |
+| T137 | 07 | PASS | PASS | [初次](stata-expansion/logs/baseline/batch-07.json.gz) · [最终](stata-expansion/logs/final/batch-07.json.gz) |
+| T138 | 07 | PASS | PASS | [初次](stata-expansion/logs/baseline/batch-07.json.gz) · [最终](stata-expansion/logs/final/batch-07.json.gz) |
+| T139 | 07 | UNIMPLEMENTED | PASS | [初次](stata-expansion/logs/baseline/batch-07.json.gz) · [最终](stata-expansion/logs/final/batch-07.json.gz) |
+| T140 | 07 | FAIL | PASS | [初次](stata-expansion/logs/baseline/batch-07.json.gz) · [最终](stata-expansion/logs/final/batch-07.json.gz) |
+| T141 | 08 | PASS | PASS | [初次](stata-expansion/logs/baseline/batch-08.json.gz) · [最终](stata-expansion/logs/final/batch-08.json.gz) |
+| T142 | 08 | FAIL | PASS | [初次](stata-expansion/logs/baseline/batch-08.json.gz) · [最终](stata-expansion/logs/final/batch-08.json.gz) |
+| T143 | 08 | FAIL | PASS | [初次](stata-expansion/logs/baseline/batch-08.json.gz) · [最终](stata-expansion/logs/final/batch-08.json.gz) |
+| T144 | 08 | PASS | PASS | [初次](stata-expansion/logs/baseline/batch-08.json.gz) · [最终](stata-expansion/logs/final/batch-08.json.gz) |
+| T145 | 08 | PASS | PASS | [初次](stata-expansion/logs/baseline/batch-08.json.gz) · [最终](stata-expansion/logs/final/batch-08.json.gz) |
+| T146 | 08 | UNIMPLEMENTED | PASS | [初次](stata-expansion/logs/baseline/batch-08.json.gz) · [最终](stata-expansion/logs/final/batch-08.json.gz) |
+| T147 | 08 | UNIMPLEMENTED | PASS | [初次](stata-expansion/logs/baseline/batch-08.json.gz) · [最终](stata-expansion/logs/final/batch-08.json.gz) |
+| T148 | 08 | FAIL | PASS | [初次](stata-expansion/logs/baseline/batch-08.json.gz) · [最终](stata-expansion/logs/final/batch-08.json.gz) |
+| T149 | 08 | FAIL | PASS | [初次](stata-expansion/logs/baseline/batch-08.json.gz) · [最终](stata-expansion/logs/final/batch-08.json.gz) |
+| T150 | 08 | PASS | PASS | [初次](stata-expansion/logs/baseline/batch-08.json.gz) · [最终](stata-expansion/logs/final/batch-08.json.gz) |
+| T151 | 08 | PASS | PASS | [初次](stata-expansion/logs/baseline/batch-08.json.gz) · [最终](stata-expansion/logs/final/batch-08.json.gz) |
+| T152 | 08 | PASS | PASS | [初次](stata-expansion/logs/baseline/batch-08.json.gz) · [最终](stata-expansion/logs/final/batch-08.json.gz) |
+| T153 | 08 | FAIL | PASS | [初次](stata-expansion/logs/baseline/batch-08.json.gz) · [最终](stata-expansion/logs/final/batch-08.json.gz) |
+| T154 | 08 | FAIL | PASS | [初次](stata-expansion/logs/baseline/batch-08.json.gz) · [最终](stata-expansion/logs/final/batch-08.json.gz) |
+| T155 | 08 | PASS | PASS | [初次](stata-expansion/logs/baseline/batch-08.json.gz) · [最终](stata-expansion/logs/final/batch-08.json.gz) |
+| T156 | 08 | FAIL | PASS | [初次](stata-expansion/logs/baseline/batch-08.json.gz) · [最终](stata-expansion/logs/final/batch-08.json.gz) |
+| T157 | 08 | UNIMPLEMENTED | PASS | [初次](stata-expansion/logs/baseline/batch-08.json.gz) · [最终](stata-expansion/logs/final/batch-08.json.gz) |
+| T158 | 08 | FAIL | PASS | [初次](stata-expansion/logs/baseline/batch-08.json.gz) · [最终](stata-expansion/logs/final/batch-08.json.gz) |
+| T159 | 08 | FAIL | PASS | [初次](stata-expansion/logs/baseline/batch-08.json.gz) · [最终](stata-expansion/logs/final/batch-08.json.gz) |
+| T160 | 08 | PASS | PASS | [初次](stata-expansion/logs/baseline/batch-08.json.gz) · [最终](stata-expansion/logs/final/batch-08.json.gz) |
+| T161 | 09 | PASS | PASS | [初次](stata-expansion/logs/baseline/batch-09.json.gz) · [最终](stata-expansion/logs/final/batch-09.json.gz) |
+| T162 | 09 | PASS | PASS | [初次](stata-expansion/logs/baseline/batch-09.json.gz) · [最终](stata-expansion/logs/final/batch-09.json.gz) |
+| T163 | 09 | PASS | PASS | [初次](stata-expansion/logs/baseline/batch-09.json.gz) · [最终](stata-expansion/logs/final/batch-09.json.gz) |
+| T164 | 09 | FAIL | PASS | [初次](stata-expansion/logs/baseline/batch-09.json.gz) · [最终](stata-expansion/logs/final/batch-09.json.gz) |
+| T165 | 09 | UNIMPLEMENTED | PASS | [初次](stata-expansion/logs/baseline/batch-09.json.gz) · [最终](stata-expansion/logs/final/batch-09.json.gz) |
+| T166 | 09 | BLOCKED | PASS | [初次](stata-expansion/logs/baseline/batch-09.json.gz) · [最终](stata-expansion/logs/final/batch-09.json.gz) |
+| T167 | 09 | BLOCKED | PASS | [初次](stata-expansion/logs/baseline/batch-09.json.gz) · [最终](stata-expansion/logs/final/batch-09.json.gz) |
+| T168 | 09 | BLOCKED | PASS | [初次](stata-expansion/logs/baseline/batch-09.json.gz) · [最终](stata-expansion/logs/final/batch-09.json.gz) |
+| T169 | 09 | BLOCKED | PASS | [初次](stata-expansion/logs/baseline/batch-09.json.gz) · [最终](stata-expansion/logs/final/batch-09.json.gz) |
+| T170 | 09 | BLOCKED | PASS | [初次](stata-expansion/logs/baseline/batch-09.json.gz) · [最终](stata-expansion/logs/final/batch-09.json.gz) |
+| T171 | 09 | BLOCKED | PASS | [初次](stata-expansion/logs/baseline/batch-09.json.gz) · [最终](stata-expansion/logs/final/batch-09.json.gz) |
+| T172 | 09 | BLOCKED | PASS | [初次](stata-expansion/logs/baseline/batch-09.json.gz) · [最终](stata-expansion/logs/final/batch-09.json.gz) |
+| T173 | 09 | UNIMPLEMENTED | PASS | [初次](stata-expansion/logs/baseline/batch-09.json.gz) · [最终](stata-expansion/logs/final/batch-09.json.gz) |
+| T174 | 09 | UNIMPLEMENTED | PASS | [初次](stata-expansion/logs/baseline/batch-09.json.gz) · [最终](stata-expansion/logs/final/batch-09.json.gz) |
+| T175 | 09 | UNIMPLEMENTED | PASS | [初次](stata-expansion/logs/baseline/batch-09.json.gz) · [最终](stata-expansion/logs/final/batch-09.json.gz) |
+| T176 | 09 | UNIMPLEMENTED | PASS | [初次](stata-expansion/logs/baseline/batch-09.json.gz) · [最终](stata-expansion/logs/final/batch-09.json.gz) |
+| T177 | 09 | UNIMPLEMENTED | PASS | [初次](stata-expansion/logs/baseline/batch-09.json.gz) · [最终](stata-expansion/logs/final/batch-09.json.gz) |
+| T178 | 09 | PASS | PASS | [初次](stata-expansion/logs/baseline/batch-09.json.gz) · [最终](stata-expansion/logs/final/batch-09.json.gz) |
+| T179 | 09 | PASS | PASS | [初次](stata-expansion/logs/baseline/batch-09.json.gz) · [最终](stata-expansion/logs/final/batch-09.json.gz) |
+| T180 | 09 | PASS | PASS | [初次](stata-expansion/logs/baseline/batch-09.json.gz) · [最终](stata-expansion/logs/final/batch-09.json.gz) |
+| T181 | 10 | UNIMPLEMENTED | PASS | [初次](stata-expansion/logs/baseline/batch-10.json.gz) · [最终](stata-expansion/logs/final/batch-10.json.gz) |
+| T182 | 10 | BLOCKED | PASS | [初次](stata-expansion/logs/baseline/batch-10.json.gz) · [最终](stata-expansion/logs/final/batch-10.json.gz) |
+| T183 | 10 | BLOCKED | PASS | [初次](stata-expansion/logs/baseline/batch-10.json.gz) · [最终](stata-expansion/logs/final/batch-10.json.gz) |
+| T184 | 10 | BLOCKED | PASS | [初次](stata-expansion/logs/baseline/batch-10.json.gz) · [最终](stata-expansion/logs/final/batch-10.json.gz) |
+| T185 | 10 | UNIMPLEMENTED | PASS | [初次](stata-expansion/logs/baseline/batch-10.json.gz) · [最终](stata-expansion/logs/final/batch-10.json.gz) |
+| T186 | 10 | UNIMPLEMENTED | PASS | [初次](stata-expansion/logs/baseline/batch-10.json.gz) · [最终](stata-expansion/logs/final/batch-10.json.gz) |
+| T187 | 10 | UNIMPLEMENTED | PASS | [初次](stata-expansion/logs/baseline/batch-10.json.gz) · [最终](stata-expansion/logs/final/batch-10.json.gz) |
+| T188 | 10 | UNIMPLEMENTED | PASS | [初次](stata-expansion/logs/baseline/batch-10.json.gz) · [最终](stata-expansion/logs/final/batch-10.json.gz) |
+| T189 | 10 | BLOCKED | PASS | [初次](stata-expansion/logs/baseline/batch-10.json.gz) · [最终](stata-expansion/logs/final/batch-10.json.gz) |
+| T190 | 10 | BLOCKED | PASS | [初次](stata-expansion/logs/baseline/batch-10.json.gz) · [最终](stata-expansion/logs/final/batch-10.json.gz) |
+| T191 | 10 | UNIMPLEMENTED | PASS | [初次](stata-expansion/logs/baseline/batch-10.json.gz) · [最终](stata-expansion/logs/final/batch-10.json.gz) |
+| T192 | 10 | UNIMPLEMENTED | PASS | [初次](stata-expansion/logs/baseline/batch-10.json.gz) · [最终](stata-expansion/logs/final/batch-10.json.gz) |
+| T193 | 10 | UNIMPLEMENTED | PASS | [初次](stata-expansion/logs/baseline/batch-10.json.gz) · [最终](stata-expansion/logs/final/batch-10.json.gz) |
+| T194 | 10 | BLOCKED | PASS | [初次](stata-expansion/logs/baseline/batch-10.json.gz) · [最终](stata-expansion/logs/final/batch-10.json.gz) |
+| T195 | 10 | BLOCKED | PASS | [初次](stata-expansion/logs/baseline/batch-10.json.gz) · [最终](stata-expansion/logs/final/batch-10.json.gz) |
+| T196 | 10 | BLOCKED | PASS | [初次](stata-expansion/logs/baseline/batch-10.json.gz) · [最终](stata-expansion/logs/final/batch-10.json.gz) |
+| T197 | 10 | UNIMPLEMENTED | PASS | [初次](stata-expansion/logs/baseline/batch-10.json.gz) · [最终](stata-expansion/logs/final/batch-10.json.gz) |
+| T198 | 10 | BLOCKED | PASS | [初次](stata-expansion/logs/baseline/batch-10.json.gz) · [最终](stata-expansion/logs/final/batch-10.json.gz) |
+| T199 | 10 | UNIMPLEMENTED | PASS | [初次](stata-expansion/logs/baseline/batch-10.json.gz) · [最终](stata-expansion/logs/final/batch-10.json.gz) |
+| T200 | 10 | UNIMPLEMENTED | PASS | [初次](stata-expansion/logs/baseline/batch-10.json.gz) · [最终](stata-expansion/logs/final/batch-10.json.gz) |
+| T201 | 11 | UNIMPLEMENTED | PASS | [初次](stata-expansion/logs/baseline/batch-11.json.gz) · [最终](stata-expansion/logs/final/batch-11.json.gz) |
+| T202 | 11 | FAIL | PASS | [初次](stata-expansion/logs/baseline/batch-11.json.gz) · [最终](stata-expansion/logs/final/batch-11.json.gz) |
+| T203 | 11 | BLOCKED | PASS | [初次](stata-expansion/logs/baseline/batch-11.json.gz) · [最终](stata-expansion/logs/final/batch-11.json.gz) |
+| T204 | 11 | UNIMPLEMENTED | PASS | [初次](stata-expansion/logs/baseline/batch-11.json.gz) · [最终](stata-expansion/logs/final/batch-11.json.gz) |
+| T205 | 11 | BLOCKED | PASS | [初次](stata-expansion/logs/baseline/batch-11.json.gz) · [最终](stata-expansion/logs/final/batch-11.json.gz) |
+| T206 | 11 | UNIMPLEMENTED | PASS | [初次](stata-expansion/logs/baseline/batch-11.json.gz) · [最终](stata-expansion/logs/final/batch-11.json.gz) |
+| T207 | 11 | FAIL | PASS | [初次](stata-expansion/logs/baseline/batch-11.json.gz) · [最终](stata-expansion/logs/final/batch-11.json.gz) |
+| T208 | 11 | BLOCKED | PASS | [初次](stata-expansion/logs/baseline/batch-11.json.gz) · [最终](stata-expansion/logs/final/batch-11.json.gz) |
+| T209 | 11 | PASS | PASS | [初次](stata-expansion/logs/baseline/batch-11.json.gz) · [最终](stata-expansion/logs/final/batch-11.json.gz) |
+| T210 | 11 | FAIL | PASS | [初次](stata-expansion/logs/baseline/batch-11.json.gz) · [最终](stata-expansion/logs/final/batch-11.json.gz) |
+| T211 | 11 | BLOCKED | PASS | [初次](stata-expansion/logs/baseline/batch-11.json.gz) · [最终](stata-expansion/logs/final/batch-11.json.gz) |
+| T212 | 11 | UNIMPLEMENTED | PASS | [初次](stata-expansion/logs/baseline/batch-11.json.gz) · [最终](stata-expansion/logs/final/batch-11.json.gz) |
+| T213 | 11 | UNIMPLEMENTED | PASS | [初次](stata-expansion/logs/baseline/batch-11.json.gz) · [最终](stata-expansion/logs/final/batch-11.json.gz) |
+| T214 | 11 | FAIL | PASS | [初次](stata-expansion/logs/baseline/batch-11.json.gz) · [最终](stata-expansion/logs/final/batch-11.json.gz) |
+| T215 | 11 | FAIL | PASS | [初次](stata-expansion/logs/baseline/batch-11.json.gz) · [最终](stata-expansion/logs/final/batch-11.json.gz) |
+| T216 | 11 | FAIL | PASS | [初次](stata-expansion/logs/baseline/batch-11.json.gz) · [最终](stata-expansion/logs/final/batch-11.json.gz) |
+| T217 | 11 | BLOCKED | PASS | [初次](stata-expansion/logs/baseline/batch-11.json.gz) · [最终](stata-expansion/logs/final/batch-11.json.gz) |
+| T218 | 11 | BLOCKED | PASS | [初次](stata-expansion/logs/baseline/batch-11.json.gz) · [最终](stata-expansion/logs/final/batch-11.json.gz) |
+| T219 | 11 | BLOCKED | PASS | [初次](stata-expansion/logs/baseline/batch-11.json.gz) · [最终](stata-expansion/logs/final/batch-11.json.gz) |
+| T220 | 11 | UNIMPLEMENTED | PASS | [初次](stata-expansion/logs/baseline/batch-11.json.gz) · [最终](stata-expansion/logs/final/batch-11.json.gz) |
+| T221 | 12 | UNIMPLEMENTED | PASS | [初次](stata-expansion/logs/baseline/batch-12.json.gz) · [最终](stata-expansion/logs/final/batch-12.json.gz) |
+| T222 | 12 | UNIMPLEMENTED | PASS | [初次](stata-expansion/logs/baseline/batch-12.json.gz) · [最终](stata-expansion/logs/final/batch-12.json.gz) |
+| T223 | 12 | UNIMPLEMENTED | PASS | [初次](stata-expansion/logs/baseline/batch-12.json.gz) · [最终](stata-expansion/logs/final/batch-12.json.gz) |
+| T224 | 12 | UNIMPLEMENTED | PASS | [初次](stata-expansion/logs/baseline/batch-12.json.gz) · [最终](stata-expansion/logs/final/batch-12.json.gz) |
+| T225 | 12 | UNIMPLEMENTED | PASS | [初次](stata-expansion/logs/baseline/batch-12.json.gz) · [最终](stata-expansion/logs/final/batch-12.json.gz) |
+| T226 | 12 | BLOCKED | PASS | [初次](stata-expansion/logs/baseline/batch-12.json.gz) · [最终](stata-expansion/logs/final/batch-12.json.gz) |
+| T227 | 12 | UNIMPLEMENTED | PASS | [初次](stata-expansion/logs/baseline/batch-12.json.gz) · [最终](stata-expansion/logs/final/batch-12.json.gz) |
+| T228 | 12 | BLOCKED | PASS | [初次](stata-expansion/logs/baseline/batch-12.json.gz) · [最终](stata-expansion/logs/final/batch-12.json.gz) |
+| T229 | 12 | BLOCKED | PASS | [初次](stata-expansion/logs/baseline/batch-12.json.gz) · [最终](stata-expansion/logs/final/batch-12.json.gz) |
+| T230 | 12 | BLOCKED | PASS | [初次](stata-expansion/logs/baseline/batch-12.json.gz) · [最终](stata-expansion/logs/final/batch-12.json.gz) |
+| T231 | 12 | UNIMPLEMENTED | PASS | [初次](stata-expansion/logs/baseline/batch-12.json.gz) · [最终](stata-expansion/logs/final/batch-12.json.gz) |
+| T232 | 12 | UNIMPLEMENTED | PASS | [初次](stata-expansion/logs/baseline/batch-12.json.gz) · [最终](stata-expansion/logs/final/batch-12.json.gz) |
+| T233 | 12 | BLOCKED | PASS | [初次](stata-expansion/logs/baseline/batch-12.json.gz) · [最终](stata-expansion/logs/final/batch-12.json.gz) |
+| T234 | 12 | BLOCKED | PASS | [初次](stata-expansion/logs/baseline/batch-12.json.gz) · [最终](stata-expansion/logs/final/batch-12.json.gz) |
+| T235 | 12 | UNIMPLEMENTED | PASS | [初次](stata-expansion/logs/baseline/batch-12.json.gz) · [最终](stata-expansion/logs/final/batch-12.json.gz) |
+| T236 | 12 | UNIMPLEMENTED | PASS | [初次](stata-expansion/logs/baseline/batch-12.json.gz) · [最终](stata-expansion/logs/final/batch-12.json.gz) |
+| T237 | 12 | UNIMPLEMENTED | PASS | [初次](stata-expansion/logs/baseline/batch-12.json.gz) · [最终](stata-expansion/logs/final/batch-12.json.gz) |
+| T238 | 12 | BLOCKED | PASS | [初次](stata-expansion/logs/baseline/batch-12.json.gz) · [最终](stata-expansion/logs/final/batch-12.json.gz) |
+| T239 | 12 | UNIMPLEMENTED | PASS | [初次](stata-expansion/logs/baseline/batch-12.json.gz) · [最终](stata-expansion/logs/final/batch-12.json.gz) |
+| T240 | 12 | UNIMPLEMENTED | PASS | [初次](stata-expansion/logs/baseline/batch-12.json.gz) · [最终](stata-expansion/logs/final/batch-12.json.gz) |

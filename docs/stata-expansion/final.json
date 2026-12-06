@@ -1,0 +1,1717 @@
+{
+  "counts": {
+    "PASS": 240
+  },
+  "outcomes": {
+    "T001": {
+      "status": "PASS",
+      "observed_errors": [
+        "时间值不符合声明的 delta() 周期。"
+      ],
+      "checks": 3,
+      "problems": [],
+      "submitted": true
+    },
+    "T002": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 2,
+      "problems": [],
+      "submitted": true
+    },
+    "T003": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T004": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T005": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T006": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T007": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T008": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T009": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 2,
+      "problems": [],
+      "submitted": true
+    },
+    "T010": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T011": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T012": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T013": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T014": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T015": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T016": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T017": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T018": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T019": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T020": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T021": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T022": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T023": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T024": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T025": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T026": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T027": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T028": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T029": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 2,
+      "problems": [],
+      "submitted": true
+    },
+    "T030": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 2,
+      "problems": [],
+      "submitted": true
+    },
+    "T031": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 2,
+      "problems": [],
+      "submitted": true
+    },
+    "T032": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T033": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T034": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T035": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T036": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T037": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T038": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T039": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T040": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T041": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 3,
+      "problems": [],
+      "submitted": true
+    },
+    "T042": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 3,
+      "problems": [],
+      "submitted": true
+    },
+    "T043": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 2,
+      "problems": [],
+      "submitted": true
+    },
+    "T044": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 3,
+      "problems": [],
+      "submitted": true
+    },
+    "T045": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 3,
+      "problems": [],
+      "submitted": true
+    },
+    "T046": {
+      "status": "PASS",
+      "observed_errors": [
+        "断言失败：merge assert() 未允许全部匹配状态。已保留合并数据以供检查。"
+      ],
+      "checks": 3,
+      "problems": [],
+      "submitted": true
+    },
+    "T047": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 3,
+      "problems": [],
+      "submitted": true
+    },
+    "T048": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 4,
+      "problems": [],
+      "submitted": true
+    },
+    "T049": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 4,
+      "problems": [],
+      "submitted": true
+    },
+    "T050": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T051": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T052": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 2,
+      "problems": [],
+      "submitted": true
+    },
+    "T053": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 2,
+      "problems": [],
+      "submitted": true
+    },
+    "T054": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 3,
+      "problems": [],
+      "submitted": true
+    },
+    "T055": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T056": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 3,
+      "problems": [],
+      "submitted": true
+    },
+    "T057": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 5,
+      "problems": [],
+      "submitted": true
+    },
+    "T058": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 4,
+      "problems": [],
+      "submitted": true
+    },
+    "T059": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T060": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T061": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T062": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T063": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T064": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T065": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T066": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T067": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T068": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 2,
+      "problems": [],
+      "submitted": true
+    },
+    "T069": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T070": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T071": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T072": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T073": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T074": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T075": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 4,
+      "problems": [],
+      "submitted": true
+    },
+    "T076": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 3,
+      "problems": [],
+      "submitted": true
+    },
+    "T077": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 2,
+      "problems": [],
+      "submitted": true
+    },
+    "T078": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 2,
+      "problems": [],
+      "submitted": true
+    },
+    "T079": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 2,
+      "problems": [],
+      "submitted": true
+    },
+    "T080": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T081": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 14,
+      "problems": [],
+      "submitted": true
+    },
+    "T082": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 14,
+      "problems": [],
+      "submitted": true
+    },
+    "T083": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 14,
+      "problems": [],
+      "submitted": true
+    },
+    "T084": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 14,
+      "problems": [],
+      "submitted": true
+    },
+    "T085": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 2,
+      "problems": [],
+      "submitted": true
+    },
+    "T086": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 3,
+      "problems": [],
+      "submitted": true
+    },
+    "T087": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T088": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T089": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T090": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T091": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 14,
+      "problems": [],
+      "submitted": true
+    },
+    "T092": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T093": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 15,
+      "problems": [],
+      "submitted": true
+    },
+    "T094": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T095": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T096": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T097": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T098": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T099": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T100": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T101": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 13,
+      "problems": [],
+      "submitted": true
+    },
+    "T102": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 14,
+      "problems": [],
+      "submitted": true
+    },
+    "T103": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 13,
+      "problems": [],
+      "submitted": true
+    },
+    "T104": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 14,
+      "problems": [],
+      "submitted": true
+    },
+    "T105": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 13,
+      "problems": [],
+      "submitted": true
+    },
+    "T106": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 13,
+      "problems": [],
+      "submitted": true
+    },
+    "T107": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 14,
+      "problems": [],
+      "submitted": true
+    },
+    "T108": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 14,
+      "problems": [],
+      "submitted": true
+    },
+    "T109": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T110": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T111": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T112": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T113": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T114": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T115": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T116": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T117": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T118": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T119": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T120": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T121": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T122": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T123": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T124": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T125": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T126": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T127": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T128": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T129": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T130": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T131": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T132": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T133": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T134": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T135": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T136": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 2,
+      "problems": [],
+      "submitted": true
+    },
+    "T137": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T138": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T139": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 2,
+      "problems": [],
+      "submitted": true
+    },
+    "T140": {
+      "status": "PASS",
+      "observed_errors": [
+        "命令限定顺序应为 if、in、权重、选项。"
+      ],
+      "checks": 2,
+      "problems": [],
+      "submitted": true
+    },
+    "T141": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 11,
+      "problems": [],
+      "submitted": true
+    },
+    "T142": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T143": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T144": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T145": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T146": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T147": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T148": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 2,
+      "problems": [],
+      "submitted": true
+    },
+    "T149": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 2,
+      "problems": [],
+      "submitted": true
+    },
+    "T150": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 12,
+      "problems": [],
+      "submitted": true
+    },
+    "T151": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 12,
+      "problems": [],
+      "submitted": true
+    },
+    "T152": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 11,
+      "problems": [],
+      "submitted": true
+    },
+    "T153": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T154": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T155": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 12,
+      "problems": [],
+      "submitted": true
+    },
+    "T156": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T157": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 13,
+      "problems": [],
+      "submitted": true
+    },
+    "T158": {
+      "status": "PASS",
+      "observed_errors": [
+        "模型恰好识别，没有可检验的过度识别限制。"
+      ],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T159": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T160": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T161": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 12,
+      "problems": [],
+      "submitted": true
+    },
+    "T162": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 12,
+      "problems": [],
+      "submitted": true
+    },
+    "T163": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 12,
+      "problems": [],
+      "submitted": true
+    },
+    "T164": {
+      "status": "PASS",
+      "observed_errors": [
+        "当前聚类方差要求每个面板或吸收组完全位于同一聚类中。"
+      ],
+      "checks": 3,
+      "problems": [],
+      "submitted": true
+    },
+    "T165": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 11,
+      "problems": [],
+      "submitted": true
+    },
+    "T166": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T167": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T168": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T169": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T170": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T171": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T172": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T173": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T174": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T175": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T176": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T177": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 6,
+      "problems": [],
+      "submitted": true
+    },
+    "T178": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 12,
+      "problems": [],
+      "submitted": true
+    },
+    "T179": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 12,
+      "problems": [],
+      "submitted": true
+    },
+    "T180": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 12,
+      "problems": [],
+      "submitted": true
+    },
+    "T181": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 16,
+      "problems": [],
+      "submitted": true
+    },
+    "T182": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T183": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T184": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T185": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 17,
+      "problems": [],
+      "submitted": true
+    },
+    "T186": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 16,
+      "problems": [],
+      "submitted": true
+    },
+    "T187": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 17,
+      "problems": [],
+      "submitted": true
+    },
+    "T188": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 16,
+      "problems": [],
+      "submitted": true
+    },
+    "T189": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T190": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T191": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 16,
+      "problems": [],
+      "submitted": true
+    },
+    "T192": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 16,
+      "problems": [],
+      "submitted": true
+    },
+    "T193": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 16,
+      "problems": [],
+      "submitted": true
+    },
+    "T194": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T195": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T196": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T197": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 16,
+      "problems": [],
+      "submitted": true
+    },
+    "T198": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T199": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 16,
+      "problems": [],
+      "submitted": true
+    },
+    "T200": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 17,
+      "problems": [],
+      "submitted": true
+    },
+    "T201": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 2,
+      "problems": [],
+      "submitted": true
+    },
+    "T202": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T203": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T204": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T205": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T206": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T207": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T208": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T209": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T210": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T211": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T212": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T213": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T214": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 2,
+      "problems": [],
+      "submitted": true
+    },
+    "T215": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 2,
+      "problems": [],
+      "submitted": true
+    },
+    "T216": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 2,
+      "problems": [],
+      "submitted": true
+    },
+    "T217": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T218": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T219": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 2,
+      "problems": [],
+      "submitted": true
+    },
+    "T220": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T221": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 2,
+      "problems": [],
+      "submitted": true
+    },
+    "T222": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 2,
+      "problems": [],
+      "submitted": true
+    },
+    "T223": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 2,
+      "problems": [],
+      "submitted": true
+    },
+    "T224": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 2,
+      "problems": [],
+      "submitted": true
+    },
+    "T225": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 2,
+      "problems": [],
+      "submitted": true
+    },
+    "T226": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 2,
+      "problems": [],
+      "submitted": true
+    },
+    "T227": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T228": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T229": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T230": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T231": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T232": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T233": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T234": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T235": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T236": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T237": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T238": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T239": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    },
+    "T240": {
+      "status": "PASS",
+      "observed_errors": [],
+      "checks": 1,
+      "problems": [],
+      "submitted": true
+    }
+  },
+  "hashes": {
+    "batch-01.json.gz": "e33cacc446a32a5f8094a30f78ca5434652ac783a4b73b96cd68619932074933",
+    "batch-02.json.gz": "f84ab221cf518c6c1af171b64c68af00e869fd4581bcfa824ca0572fa783f2de",
+    "batch-03.json.gz": "fe385852370ae1c17a8e51020da315627af260557b27afe647e3b47eb80382ed",
+    "batch-04.json.gz": "894d6ffa1340ef5f075be4b1795c4fe7539653a616f695526cffa5f299b6877a",
+    "batch-05.json.gz": "7cd870d08d6955c25307202b908e4a6c52e845cc4aecfd546fd3184b22ef93a3",
+    "batch-06.json.gz": "671e9293213179cd086eed8c1d02e6df3b839a0f4f81ad31976aa7394f49c2ac",
+    "batch-07.json.gz": "562397ebaec1d1d871e13469c9009f321b3e115698756fbf54415ac2915dea60",
+    "batch-08.json.gz": "783e42d21e080ce6c6d99db3765993e8f57f362031bf4095062853182b241b7e",
+    "batch-09.json.gz": "df1a107f6c167a3982ec9f589258b78391c648d4f15257df9f0cc22f6180f8d1",
+    "batch-10.json.gz": "7c0928b898ca0a90d9833f09302ef3cf9e31e3e91652cf48ffc9af2186e9bb0f",
+    "batch-11.json.gz": "a29cfdcd41f51dc788a8294b8b257301cde8518f9ffbc1372756dcc2f528bc6e",
+    "batch-12.json.gz": "46c8da7065ea5be9cf0c210724427d553843ed68bafa762304246d1f6a3b4c3e",
+    "ext_round.dta": "1dbcc4c04355a0fa88d4e35a7b35da27c9a148349716feb5eae681a86e861ca7",
+    "meta_round.dta": "da91df11f6a55d63a0bc52618ecfa7c17b63970cb273d4ad0c371a2adf1fcb52"
+  },
+  "tolerance": {
+    "absolute": 2e-09,
+    "relative": 2e-07
+  }
+}

@@ -1,4 +1,4 @@
-import { assertNew, compare, isString, sortedData, variable, varlist, type Data, type Value, type Variable } from './dataset'
+import { absentValue, assertNew, compare, isString, sortedData, variable, varlist, type Data, type Value, type Variable } from './dataset'
 import type { Result } from './results'
 import { allowOptions, Cursor, isVariableName, type Command } from './syntax'
 
@@ -21,7 +21,7 @@ export function reshape(data: Data, command: Command): Result[] {
   const name = previous?.j ?? order.name()
   order.done()
   const string = previous?.string ?? command.options.has('string')
-  const nonmissing = (value: Value) => value !== null && value !== ''
+  const nonmissing = (value: Value) => !absentValue(value)
   const keyOf = (row: Value[]) => {
     const values = identifiers.map(col => row[col])
     if (!values.every(nonmissing)) throw new Error('i() 标识变量中有缺失值。')

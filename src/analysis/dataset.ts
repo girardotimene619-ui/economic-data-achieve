@@ -1,7 +1,13 @@
 import { asNumber, type Table } from '../services/tabular/table'
 import { Cursor, isVariableName, type Token } from './syntax'
 
-export type Value = number | string | null
+export interface ExtendedMissing { missing: number }
+export type Value = number | string | null | ExtendedMissing
+export const extendedMissing = (code: number): ExtendedMissing => ({ missing: code })
+export const missingLabel = (value: ExtendedMissing) => '.' + String.fromCharCode(96 + value.missing)
+export const numericMissing = (value: Value): value is null | ExtendedMissing => typeof value === 'object'
+export const categoryKey = (value: Value) => JSON.stringify(value)
+export const absentValue = (value: Value) => numericMissing(value) || value === ''
 export type Storage = 'byte' | 'int' | 'long' | 'float' | 'double' | `str${number}` | 'strL'
 export interface Variable {
   name: string
@@ -13,9 +19,11 @@ export interface Variable {
 }
 export interface Data {
   variables: Variable[]
+  label?: string
   rows: Value[][]
   sorted: string[]
   observationOrder?: number
+  observationIds?: number[]
   valueLabels?: Record<string, Record<string, string>>
   reshape?: { direction: string; stubs: string[]; i: string[]; j: string; string: boolean }
   time?: { panel?: string; time?: string; delta: number }
@@ -25,11 +33,10 @@ const encoder = new TextEncoder()
 export const utf8Length = (value: string) => encoder.encode(value).length
 export const stringType = (length: number): Storage => length > 2045 ? 'strL' : `str${Math.max(1, length)}`
 export const MAX_DOUBLE = 8.98846567431158e307
-export const numericMissing = (value: unknown): value is null => value === null
 
 export function numeric(value: Value): number | null {
   if (typeof value === 'string') throw new Error('类型不匹配，表达式需要数值。')
-  return value
+  return numericMissing(value) ? null : value
 }
 
 export function loadData(table: Table): Data {
@@ -47,18 +54,14 @@ export function loadData(table: Table): Data {
     }
     used.add(name)
     const cells = table.rows.map(row => row[index] ?? null)
-    const absent = (value: typeof cells[number]) => value === null || (typeof value === 'string' && ['', '.'].includes(value.trim()))
-    for (const cell of cells) {
-      if (typeof cell === 'string' && /^\.[a-z]$/.test(cell.trim())) {
-        throw new Error('字段「' + label + '」使用扩展缺失值；当前导入只支持普通缺失值。')
-      }
-    }
+    const absent = (value: typeof cells[number]) => value === null || (typeof value === 'string' && /^(?:|\.[a-z]?)$/.test(value.trim()))
     const isNumeric = cells.every(value => absent(value) || asNumber(value) !== undefined)
     let width = 1
     cells.forEach((cell, row) => {
       if (isNumeric) {
-        const value = absent(cell) ? null : asNumber(cell)!
-        if (value !== null && Math.abs(value) >= MAX_DOUBLE) throw new Error('数值超出 Stata double 的范围。')
+        const text = typeof cell === 'string' ? cell.trim() : ''
+        const value = absent(cell) ? (/^\.[a-z]$/.test(text) ? extendedMissing(text.charCodeAt(1) - 96) : null) : asNumber(cell)!
+        if (typeof value === 'number' && Math.abs(value) >= MAX_DOUBLE) throw new Error('数值超出 Stata double 的范围。')
         rows[row].push(value)
       } else {
         const text = cell === null ? '' : String(cell)
@@ -121,8 +124,8 @@ export function storeValue(value: Value, type: Storage): Value {
     }
     return value
   }
-  const number = numeric(value)
-  if (number === null) return null
+  if (numericMissing(value)) return value
+  const number = numeric(value)!
   if (type === 'float' && Math.abs(number) <= 1.7014117331926443e38) return Math.fround(number)
   if (type === 'double' && Math.abs(number) < MAX_DOUBLE) return number
   const ranges = { byte: [-127, 100], int: [-32767, 32740], long: [-2147483647, 2147483620] }
@@ -135,8 +138,8 @@ export function storeValue(value: Value, type: Storage): Value {
 
 export function compare(a: Value, b: Value) {
   if (a === b) return 0
-  if (a === null) return 1
-  if (b === null) return -1
+  if (numericMissing(a)) return numericMissing(b) ? (a?.missing ?? 0) - (b?.missing ?? 0) : 1
+  if (numericMissing(b)) return -1
   if (typeof a === 'string' && typeof b === 'string') {
     // Stata orders strings by UTF-8 byte sequence, not by locale.
     const left = encoder.encode(a)
@@ -160,54 +163,86 @@ export function sorting(data: Data, keys: { index: number; reverse: boolean }[])
   })
 }
 
+export function reorderRows(data: Data, rows: Value[][]) {
+  const ids = new Map(data.rows.map((row, index) => [row, data.observationIds?.[index] ?? index]))
+  data.observationIds = rows.map(row => ids.get(row)!)
+  data.rows = rows
+}
+
 export function sortedData(data: Data, indices: number[]) {
   return { ...data, rows: sorting(data, indices.map(index => ({ index, reverse: false }))), sorted: indices.map(index => data.variables[index].name) }
 }
 
 export function dimensions(data: Data) {
   let missing = 0
-  for (const row of data.rows) for (const value of row) if (value === null || value === '') missing++
+  for (const row of data.rows) for (const value of row) if (absentValue(value)) missing++
   return { variables: data.variables, observations: data.rows.length, missing }
+}
+
+export function timeTerm(name: string) {
+  const match = /^((?:[LFDS]\d*)+)\.([A-Za-z_]\w*)$/.exec(name)
+  if (!match) return undefined
+  const operators = [...match[1].matchAll(/([LFDS])(\d*)/g)].map(([, op, count]) => ({ op, order: Number(count || 1) }))
+  if (operators.length > 4 || operators.some(({ op, order }) => !Number.isSafeInteger(order) || order < 1 || order > (op === 'D' ? 10 : 100))) {
+    throw new Error('时间算符最多四层。差分阶数须在 1–10，其余阶数须在 1–100。')
+  }
+  return { name: match[2], operators }
 }
 
 export function timeReader(data: Data) {
   const declared = data.time
-  let lookup: Map<string, number> | undefined
-  return (name: string, row: number, operator: string, order: number): Value => {
+  let panels: Map<Value, Map<number, number>> | undefined
+  return (name: string, row: number, operators: { op: string; order: number }[]): Value => {
     if (!declared?.time) throw new Error('时间运算符需要先执行 tsset 或指定时间变量的 xtset。')
     const column = variable(data, name)
     if (isString(data.variables[column])) throw new Error('时间运算符只能用于数值变量。')
     const time = variable(data, declared.time)
     const panel = declared.panel ? variable(data, declared.panel) : -1
-    const key = (index: number, moment: number) => JSON.stringify([panel >= 0 ? data.rows[index][panel] : null, moment])
-    if (!lookup) {
-      lookup = new Map()
+    if (!panels) {
+      panels = new Map()
       data.rows.forEach((entry, index) => {
         const moment = numeric(entry[time])
-        if (moment === null || (panel >= 0 && entry[panel] === null)) return
-        const at = key(index, moment)
-        if (lookup!.has(at)) throw new Error('时间声明下存在重复观测。')
-        lookup!.set(at, index)
+        const group = panel < 0 ? 0 : entry[panel]
+        if (moment === null || numericMissing(group)) return
+        const series = panels!.get(group) ?? new Map()
+        if (series.has(moment)) throw new Error('时间声明下存在重复观测。')
+        series.set(moment, index)
+        panels!.set(group, series)
       })
     }
+    const series = panels.get(panel < 0 ? 0 : data.rows[row][panel])
     const moment = numeric(data.rows[row][time])
-    if (moment === null || (panel >= 0 && data.rows[row][panel] === null)) return null
-    const valueAt = (offset: number) => {
-      const target = moment + offset * declared.delta
-      if (!Number.isSafeInteger(target)) return null
-      const index = lookup!.get(key(row, target))
-      return index === undefined ? null : numeric(data.rows[index][column])
+    if (!series || moment === null) return null
+    const cache = Array.from({ length: operators.length + 1 }, () => new Map<number, Value>())
+    const evaluate = (point: number, depth: number): Value => {
+      if (!Number.isSafeInteger(point)) return null
+      const found = cache[depth].get(point)
+      if (found !== undefined) return found
+      const value = calculate(point, depth)
+      cache[depth].set(point, value)
+      return value
     }
-    if (operator === 'L') return valueAt(-order)
-    if (operator === 'F') return valueAt(order)
-    let sum = 0
-    let coefficient = 1
-    for (let offset = 0; offset <= order; offset++) {
-      const value = valueAt(-offset)
-      if (value === null) return null
-      sum += (offset % 2 ? -1 : 1) * coefficient * value
-      coefficient = coefficient * (order - offset) / (offset + 1)
+    const calculate = (point: number, depth: number): Value => {
+      const index = series.get(point)
+      if (index === undefined) return null
+      const operator = operators[depth]
+      if (!operator) return data.rows[index][column]
+      const { op, order } = operator
+      const delta = declared.delta
+      if (op === 'L' || op === 'F') return evaluate(point + (op === 'L' ? -order : order) * delta, depth + 1)
+      if (op === 'S') {
+        const current = numeric(evaluate(point, depth + 1)), past = numeric(evaluate(point - delta * order, depth + 1))
+        return current === null || past === null ? null : current - past
+      }
+      let sum = 0, coefficient = 1
+      for (let offset = 0; offset <= order; offset++) {
+        const value = numeric(evaluate(point - offset * delta, depth + 1))
+        if (value === null) return null
+        sum += (offset % 2 ? -1 : 1) * coefficient * value
+        coefficient = coefficient * (order - offset) / (offset + 1)
+      }
+      return Number.isFinite(sum) && Math.abs(sum) < MAX_DOUBLE ? sum : null
     }
-    return Number.isFinite(sum) && Math.abs(sum) < MAX_DOUBLE ? sum : null
+    return evaluate(moment, 0)
   }
 }

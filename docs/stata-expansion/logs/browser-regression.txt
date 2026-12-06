@@ -1,0 +1,43 @@
+
+> economic-data-achieve@1.0.0 test:e2e
+> playwright test
+
+[WebServer] (node:10207) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+[WebServer] (Use `node --trace-warnings ...` to show where the warning was created)
+[WebServer] (node:10221) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+[WebServer] (Use `node --trace-warnings ...` to show where the warning was created)
+
+Running 23 tests using 1 worker
+
+(node:10278) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✓   1 tests/e2e/archive.spec.ts:136:1 › 保留已导入的目录，刷新后可切回，重复导入不产生副本 (1.9s)
+  ✓   2 tests/e2e/archive.spec.ts:175:1 › 移除单个已导入目录，重新导入可恢复原资料索引 (2.4s)
+  ✓   3 tests/e2e/archive.spec.ts:211:1 › 清空已导入目录需要确认，清空后刷新仍为空 (1.3s)
+  ✓   4 tests/e2e/archive.spec.ts:239:1 › 设置仅保留目录维护，侧栏导入失败时保留已打开的工作簿 (2.1s)
+  ✓   5 tests/e2e/archive.spec.ts:282:1 › 升级时保留旧版已授权的目录 (1.2s)
+  ✓   6 tests/e2e/archive.spec.ts:313:1 › 用第 4 行的横排年份绘制指标，跨越表格预览行数并导出图片 (3.0s)
+  ✓   7 tests/e2e/archive.spec.ts:395:1 › 按列生成三线表并导出包含完整数据的可编辑 Word 表格 (1.9s)
+  ✓   8 tests/e2e/archive.spec.ts:437:1 › 编辑、收藏、检索、图表导出、完整清洗与刷新恢复 (3.5s)
+  ✓   9 tests/e2e/archive.spec.ts:509:1 › Excel 多工作表、放弃规则确认与无效转换 (2.4s)
+  ✓  10 tests/e2e/archive.spec.ts:542:1 › 在字段旁筛选预览以外的数据行，清洗并保存所选行和列 (2.7s)
+  ✓  11 tests/e2e/archive.spec.ts:576:1 › 返回页面后移除已删除的资料卡和计数，失联信息仍可查看 (1.8s)
+  ✓  12 tests/e2e/archive.spec.ts:615:1 › 权限撤销、外部改名后保留失联信息并可重新关联 (1.8s)
+  ✓  13 tests/e2e/archive.spec.ts:649:1 › 从单一旧索引迁移资料，后续索引写入独立项目目录 (2.4s)
+  ✓  14 tests/e2e/archive.spec.ts:708:1 › 大型资料清单分页展现，损坏的旧索引不会阻塞目录读取 (1.1s)
+  ✓  15 tests/e2e/archive.spec.ts:723:1 › 项目主索引损坏时从项目备份恢复 (2.2s)
+  ✓  16 tests/e2e/archive.spec.ts:748:1 › 数据分析读取工作表，连续执行命令，导出复现包且源文件保持一致 (3.1s)
+  ✓  17 tests/e2e/archive.spec.ts:815:1 › 表结构转换可预览完整维度、双向保存，并从资料库载入数据分析 (4.7s)
+  ✓  18 tests/e2e/archive.spec.ts:877:1 › 可在结构卡片按源行重命名重复标签，关闭转换后恢复原清洗规则 (2.6s)
+  ✓  19 tests/e2e/archive.spec.ts:904:1 › 数据分析以完整验收工作簿执行连续预测并导出原生复现命令 (1.4s)
+  ✓  20 tests/e2e/archive.spec.ts:941:1 › 工作簿快照跨次提交与失败保持，去重后可恢复原数据和元数据 (2.5s)
+  ✓  21 tests/e2e/archive.spec.ts:969:1 › 导入本地 do、运行脚本、取消无限循环、下载原生 DTA (2.7s)
+  ✓  22 tests/e2e/archive.spec.ts:1026:1 › 历史序号准确定位重复命令、错误命令和跨批次结果 (2.7s)
+  ✓  23 tests/e2e/archive.spec.ts:1064:1 › 工作簿在生产 Worker 中执行 RE 聚类、IV 后估计、交互边际效应和 oneway (2.2s)
+
+  23 passed (56.6s)
+npm notice
+npm notice New major version of npm available! 11.19.1 -> 12.2.3
+npm notice Changelog: https://github.com/npm/cli/releases/tag/v12.2.3
+npm notice To update run: npm install -g npm@12.2.3
+npm notice

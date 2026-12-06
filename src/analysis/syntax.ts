@@ -9,8 +9,8 @@ const aliases: Record<string, string> = {
 const commands = new Set([
   'describe', 'codebook', 'list', 'count', 'generate', 'replace', 'rename', 'drop', 'keep', 'egen',
   'sort', 'gsort', 'reshape', 'destring', 'tostring', 'encode', 'decode', 'misstable', 'summarize', 'tabstat',
-  'tabulate', 'correlate', 'pwcorr', 'ttest', 'regress', 'estat', 'predict', 'test', 'lincom',
-  'logit', 'probit', 'margins', 'xtreg', 'xtset', 'tsset', 'areg', 'ivregress', 'estimates', 'set', 'local', 'global',
+  'tabulate', 'correlate', 'pwcorr', 'ttest', 'prtest', 'spearman', 'ktau', 'signrank', 'regress', 'estat', 'predict', 'test', 'testparm', 'lincom',
+  'logit', 'logistic', 'probit', 'poisson', 'glm', 'var', 'varstable', 'vargranger', 'dfuller', 'bootstrap', 'jackknife', 'margins', 'marginsplot', 'xtreg', 'xtset', 'tsset', 'areg', 'ivregress', 'estimates', 'set', 'local', 'global',
   'preserve', 'restore', 'collapse', 'duplicates', 'assert', 'newey', 'ranksum', 'anova', 'oneway', 'xtsum', 'xttest0', 'hausman', 'return', 'ereturn', 'display', 'format', 'label', 'order', 'isid', 'recode', 'save', 'use', 'merge', 'append', 'scalar', 'matrix',
 ])
 export const commandNames = [...commands]
@@ -29,12 +29,13 @@ export function lex(input: string): Token[] {
     if (rest.startsWith('//')) break
     const string = /^"([^"\r\n]*)"/.exec(rest)
     if (string) { tokens.push({ kind: 'string', text: string[1], space }); position += string[0].length; continue }
-    const format = /^%-?\d+\.\d+[A-Za-z]+/.exec(rest)
+    const format = /^%(?:t[dqm]\b|-?\d+\.\d+[A-Za-z]+)/.exec(rest)
     const word = /^[A-Za-z_][A-Za-z_0-9]*(?:\.[A-Za-z_][A-Za-z_0-9]*)*/.exec(rest)
+    const missing = /^\.[a-z]\b/.exec(rest)
     const number = /^(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?/.exec(rest)
     const symbol = /^(?:##|==|!=|~=|<=|>=|\(|\)|\[|\]|,|:|\/|\\|'|[.?+*^=#<>!~&|-])/.exec(rest)
     const token = format ? { kind: 'format' as const, text: format[0] } : word ? { kind: 'word' as const, text: word[0] } :
-      number ? { kind: 'number' as const, text: number[0] } : symbol ? { kind: 'symbol' as const, text: symbol[0] } : undefined
+      missing ? { kind: 'symbol' as const, text: missing[0] } : number ? { kind: 'number' as const, text: number[0] } : symbol ? { kind: 'symbol' as const, text: symbol[0] } : undefined
     if (!token) throw new Error('无法识别语法，位置 ' + (position + 1) + '。')
     position += token.text.length
     tokens.push({ ...token, space })
@@ -146,13 +147,16 @@ export function parse(text: string): Command {
   const rawName = prefix.name()
   const name = Object.hasOwn(aliases, rawName) ? aliases[rawName] : rawName
   if (!commands.has(name)) throw new Error('当前兼容范围不支持命令 ' + rawName + '。')
-  const parts = sections(tokens.slice(prefix.index), ['display', 'scalar', 'matrix'].includes(name) ? [','] : ['if', 'in', '[', ','])
+  const parts = sections(tokens.slice(prefix.index), ['display', 'scalar', 'matrix'].includes(name) ? [','] :
+    ['if', 'in', '[', ...(name === 'use' ? ['using'] : []), ','])
+  const using = parts.get('using')
+  if (using) parts.get('args')!.push({ text: 'using', kind: 'word', space: true }, ...using)
   const command = {
     name, arguments: parts.get('args')!, condition: parts.get('if'), range: parts.get('in'), weight: parts.get('['),
     options: readOptions(parts.get(',') ?? []), by,
   }
   const heads = [...parts.keys()]
-  const expected = ['args', 'if', 'in', '[', ','].filter(key => parts.has(key))
+  const expected = ['args', 'if', 'in', '[', 'using', ','].filter(key => parts.has(key))
   if (heads.some((key, index) => key !== expected[index])) throw new Error('命令限定顺序应为 if、in、权重、选项。')
   return command
 }

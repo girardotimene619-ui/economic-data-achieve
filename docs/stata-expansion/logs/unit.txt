@@ -1,0 +1,15 @@
+
+> economic-data-achieve@1.0.0 test
+> vitest run tests/unit
+
+
+ RUN  v5.1.2 /workspace/economic-data-achieve
+
+
+ Test Files  9 passed (9)
+      Tests  101 passed (101)
+   Start at  09:40:28
+   Duration  9.42s (tests 82%, import 11%, transform 6%)
+
+    Isolate  9 workers spawned · ~116ms startup each (spawn + environment, per file)
+             at least ~926ms faster with isolate: false — reuses workers across files instead of one per file

@@ -7,7 +7,7 @@ import { supported } from '../../services/tabular/table'
 import { useArchive } from '../../stores/archive'
 import type { Reply, Request } from '../../analysis/analysis.worker'
 import type { Entry } from '../../analysis/engine'
-import { renderNumber, type Result } from '../../analysis/resultFormat'
+import { renderNumber, type MarginsPlot, type Result } from '../../analysis/resultFormat'
 import { commandNames } from '../../analysis/syntax'
 import './analysis.css'
 
@@ -43,9 +43,39 @@ function DownloadButton({ disabled, onExport }: { disabled: boolean; onExport: (
   </div>
 }
 
+function MarginIntervalPlot({ plot }: { plot: MarginsPlot }) {
+  const { field, level, points } = plot
+  const ordered = [...points].sort((a, b) => a.x - b.x)
+  const left = 66, right = 496, top = 16, bottom = 174
+  const xMin = ordered[0].x, xMax = ordered.at(-1)!.x
+  const yMin = Math.min(...ordered.map(point => point.lower)), yMax = Math.max(...ordered.map(point => point.upper))
+  const x = (value: number) => xMax === xMin ? (left + right) / 2 : left + 8 + (value - xMin) * (right - left - 16) / (xMax - xMin)
+  const y = (value: number) => yMax === yMin ? (top + bottom) / 2 : bottom - 6 - (value - yMin) * (bottom - top - 12) / (yMax - yMin)
+  const ticks = Array.from({ length: 5 }, (_, i) => yMin + i * (yMax - yMin) / 4)
+  return <svg role="img" aria-label={field + ' 的预测边际与 ' + level + '% 置信区间'} viewBox="0 0 510 220"
+    style={{ width: '100%', display: 'block' }} fontSize="11" fill="currentColor">
+    <line x1={left} x2={left} y1={top} y2={bottom} stroke="currentColor" />
+    <line x1={left} x2={right} y1={bottom} y2={bottom} stroke="currentColor" />
+    {ticks.map((tick, i) => <g key={i}>
+      <line x1={left} x2={right} y1={y(tick)} y2={y(tick)} stroke="currentColor" opacity=".15" />
+      <text x={left - 6} y={y(tick) + 4} textAnchor="end">{Number(tick.toPrecision(4))}</text>
+    </g>)}
+    <polyline fill="none" stroke="currentColor" opacity=".65" points={ordered.map(point => x(point.x) + ',' + y(point.estimate)).join(' ')} />
+    {ordered.map((point, i) => <g key={i} data-margins-point={point.x}>
+      <line x1={x(point.x)} x2={x(point.x)} y1={y(point.lower)} y2={y(point.upper)} stroke="currentColor" />
+      <circle cx={x(point.x)} cy={y(point.estimate)} r="3" />
+      {(ordered.length <= 12 || i % Math.ceil(ordered.length / 10) === 0 || i === ordered.length - 1) &&
+        <text x={x(point.x)} y={bottom + 16} textAnchor="middle">{renderNumber(point.x)}</text>}
+      <title>{point.x + ' · ' + renderNumber(point.estimate) + ' [' + renderNumber(point.lower) + ', ' + renderNumber(point.upper) + ']'}</title>
+    </g>)}
+    <text x={(left + right) / 2} y="210" textAnchor="middle">{field}</text>
+  </svg>
+}
+
 function OutputTable({ result }: { result: Result }) {
   return <div className="analysis-result">
     <header><h4>{result.title}</h4>{result.lines && <div>{result.lines.map((line, i) => <div key={i}>{line}</div>)}</div>}</header>
+    {result.plot && result.title === 'Predictive margins plot' && <MarginIntervalPlot plot={result.plot} />}
     {result.headers && <div className="analysis-table-scroll"><table><thead><tr>
       {result.headers.map((title, i) => <th key={i} scope="col">{title}</th>)}
     </tr></thead><tbody>{result.rows?.map((row, i) => <tr key={i}>{row.map((value, j) =>

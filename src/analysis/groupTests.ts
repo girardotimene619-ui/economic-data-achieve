@@ -1,13 +1,13 @@
-import { compare, isString, numeric, variable, type Data, type Value } from './dataset'
+import { absentValue, compare, numericMissing, isString, numeric, variable, type Data, type Value } from './dataset'
 import { fit } from './models'
-import { chisqTail, fTail, moments, pValue, renderNumber, type Result } from './results'
+import { chisqTail, fTail, moments, pValue, renderNumber, tTail, type Result } from './results'
 import { allowOptions, Cursor, type Command } from './syntax'
 
 function observations(data: Data, outcome: number, group: number, sample: number[]) {
   if (isString(data.variables[outcome])) throw new Error('结果变量必须为数值。')
   return sample.flatMap(i => {
     const value = numeric(data.rows[i][outcome]), key = data.rows[i][group]
-    return value === null || key === null || key === '' ? [] : [{ value, key }]
+    return value === null || absentValue(key) ? [] : [{ value, key }]
   })
 }
 
@@ -94,7 +94,7 @@ export function anova(data: Data, command: Command, sample: number[]) {
 }
 
 export function oneway(data: Data, command: Command, sample: number[]): Result[] {
-  allowOptions(command, ['tabulate', 'missing', 'nolabel', 'noanova'])
+  allowOptions(command, ['tabulate', 'missing', 'nolabel', 'noanova', 'bonferroni'])
   const args = new Cursor(command.arguments)
   const outcome = variable(data, args.name())
   const factor = variable(data, args.name())
@@ -105,7 +105,7 @@ export function oneway(data: Data, command: Command, sample: number[]): Result[]
   const all: number[] = []
   for (const i of sample) {
     const value = numeric(data.rows[i][outcome]), key = data.rows[i][factor]
-    if (value === null || key === null && !includeMissing) continue
+    if (value === null || numericMissing(key) && !includeMissing) continue
     all.push(value)
     const group = groups.get(key) ?? []
     group.push(value)
@@ -145,5 +145,17 @@ export function oneway(data: Data, command: Command, sample: number[]): Result[]
       'Bartlett equal-variances test: chi2(' + dfm + ') = ' + renderNumber(chi2bart) + ' · Prob > chi2 = ' + renderNumber(pBartlett)],
     numeric: { ...stats, p, pBartlett }, returned: stats, matrices: { ANOVA: values },
   })
+  if (command.options.has('bonferroni')) {
+    if (!ms) throw new Error('组内平方均值为零，无法进行 Bonferroni 检验。')
+    if (summaries.length > 100) throw new Error('Bonferroni 比较最多支持 100 组。')
+    const pairs = summaries.length * dfm / 2
+    const contrasts = summaries.flatMap((a, i) => summaries.slice(0, i).map(b => {
+      const diff = a.mean! - b.mean!
+      const se = Math.sqrt(ms * (1 / a.n + 1 / b.n))
+      return [a.key, b.key, diff, se, Math.min(1, pairs * tTail(diff / se, dfr))]
+    }))
+    results.push({ title: 'Pairwise comparisons (Bonferroni)', headers: ['Group', 'Reference', 'Mean difference', 'Std. err.', 'Adjusted p'],
+      rows: contrasts, returned: stats })
+  }
   return results
 }

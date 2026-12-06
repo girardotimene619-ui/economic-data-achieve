@@ -1,5 +1,5 @@
 import { CFB } from 'xlsx'
-import { isString, type Data } from './dataset'
+import { isString, missingLabel, type Data } from './dataset'
 
 export interface Source {
   path: string
@@ -17,7 +17,7 @@ const encodeString = (value: string) => 'v' + Array.from(value, char => {
 
 export function sourceCsv(data: Data) {
   return [data.variables.map(item => item.name).join(','), ...data.rows.map(row => row.map(value =>
-    typeof value === 'string' ? encodeString(value) : value === null ? '.' : String(value)).join(','))].join('\r\n') + '\r\n'
+    typeof value === 'string' ? encodeString(value) : value === null ? '.' : typeof value === 'object' ? missingLabel(value) : String(value)).join(','))].join('\r\n') + '\r\n'
 }
 
 export function doFile(source: Source, data: Data, replay: string[]) {
@@ -28,7 +28,7 @@ export function doFile(source: Source, data: Data, replay: string[]) {
   const tempName = data.variables.reduce((name, item) => item.name === name ? name + '_' : name, 'eda_numeric')
   const names = data.variables.map(({ name }) => name)
   const lines = [
-    'version 16.0',
+    'version 19.0',
     'clear all',
     'set more off',
     'set type float',
@@ -51,7 +51,11 @@ export function doFile(source: Source, data: Data, replay: string[]) {
     if (isString(item)) {
       lines.push('replace ' + name + ' = ustrunescape(substr(' + name + ', 2, .))', 'recast ' + type + ' ' + name)
     } else {
-      lines.push('generate double ' + temporary + ' = real(' + name + ')', 'drop ' + name, 'rename ' + temporary + ' ' + name)
+      lines.push('generate double ' + temporary + ' = real(' + name + ')')
+      const column = data.variables.indexOf(item)
+      const extended = new Set(data.rows.flatMap(row => typeof row[column] === 'object' && row[column] !== null ? [missingLabel(row[column])] : []))
+      extended.forEach(code => lines.push('replace ' + temporary + ' = ' + code + ' if ' + name + ' == "' + code + '"'))
+      lines.push('drop ' + name, 'rename ' + temporary + ' ' + name)
     }
     if (label) lines.push('label variable ' + name + ' ' + quote(label))
   }
@@ -66,10 +70,11 @@ export function doFile(source: Source, data: Data, replay: string[]) {
   }
   // A native do-file otherwise restores the preserved input automatically
   // on exit. Keep the final working dataset if the interactive scope was open.
-  const pathSetup = replay.some(line => /^(?:save|use|merge|append)\b/m.test(line))
+  const pathSetup = replay.some(line => /^(?:(?:save|use|merge|append)\b|isid\b[^\n]*\busing\b)/m.test(line))
     ? ['* Relative session file commands use data_root.', "cd \"`data_root'\""] : []
   const limits = [
     ...(replay.some(line => /\bruniform\s*\(/.test(line)) ? ['* Browser runiform() uses a different RNG from Stata. Seeded draws will differ.'] : []),
+    ...(replay.some(line => /^bootstrap\b/m.test(line)) ? ['* Bootstrap uses a different RNG in the browser. Native replicate-level draws will differ.'] : []),
     ...(replay.some(line => /^gsort\b/m.test(line)) ? ['* Native gsort can order ties differently from the browser.'] : []),
     ...(pathSetup.length ? ['* Use a fresh copy of the bundle. Browser DTA does not persist dataset characteristics.'] : []),
   ]

@@ -1,6 +1,6 @@
 import { decompose, gramInverse, Matrix, sandwich } from './linearAlgebra'
 import { wald, type Model } from './models'
-import { fTail, moments, renderNumber, type Result } from './results'
+import { chisqTail, fTail, moments, renderNumber, type Result } from './results'
 import { allowOptions, type Command } from './syntax'
 
 function residuals(x: Matrix, y: Matrix, factor = decompose(x)) {
@@ -103,6 +103,44 @@ export function firstStage(model: Model, command: Command): Result {
       ...(multi ? ['Shea partial R-sq.', 'Shea adjusted partial R-sq.'] : [])],
     returned: mineig === undefined ? {} : { mineig },
     matrices: { ...(single ? { singleresults: singleRows } : {}), ...(multi ? { multiresults: multiRows } : {}) },
-    numeric: { single: singleRows, multi: multiRows, mineig },
+    numeric: { single: singleRows, multi: multiRows, mineig, coefficients: coefficients.to2DArray(), instrumentNames: stage.instrumentNames },
   }
+}
+
+export function classicalIvDiagnostic(model: Model, command: Command, type: string): Result {
+  allowOptions(command)
+  const stage = model.firstStage
+  if (model.method !== 'ivregress' || !stage) throw new Error('estat ' + type + ' 需要活动的 IV 2SLS 模型。')
+  const { instruments: z, excluded, endogenous } = stage
+  const n = z.rows, k = model.names.length, restrictions = excluded.length - endogenous
+  if (type === 'overid' && restrictions < 1) throw new Error('模型恰好识别，没有可检验的过度识别限制。')
+  if (model.robust) throw new Error('estat ' + type + ' 当前仅支持经典同方差 IV。')
+  const zFactor = decompose(z, '工具变量矩阵')
+  const u = Matrix.columnVector(model.errors)
+  const total = squaredNorm(model.errors)
+  const fit = z.mmul(zFactor.solve(u))
+  const explained = squaredNorm(fit.to1DArray())
+  if (type === 'overid') {
+    const df = restrictions, sargan = n * explained / total
+    if (!(n - sargan > 0) || n <= z.columns) throw new Error('辅助工具变量回归无有效残差。')
+    const basmann = sargan * (n - z.columns) / (n - sargan)
+    const p_sargan = chisqTail(sargan, df), p_basmann = chisqTail(basmann, df)
+    const returned = { df, sargan, p_sargan, basmann, p_basmann }
+    return { title: 'Tests of overidentifying restrictions', headers: ['Test', 'chi2', 'df', 'p'],
+      rows: [['Sargan', sargan, df, p_sargan], ['Basmann', basmann, df, p_basmann]], numeric: returned, returned }
+  }
+  const X = new Matrix(model.design)
+  const y = Matrix.columnVector(model.sample.map(row => model.observed(row)!))
+  const restrictedErrors = residuals(X, y)
+  const restrictedSse = squaredNorm(restrictedErrors.to1DArray())
+  const augmented = new Matrix(model.design.map((row, i) => [...z.getRow(i), ...row.slice(0, endogenous)]))
+  const restrictedExplained = squaredNorm(augmented.mmul(decompose(augmented).solve(restrictedErrors)).to1DArray())
+  const difference = Math.max(0, restrictedExplained - explained)
+  const df = n - k - endogenous
+  if (!(restrictedSse > difference) || df < 1) throw new Error('内生性检验辅助模型无有效残差或自由度。')
+  const durbin = n * difference / restrictedSse, wu = (difference / endogenous) / ((restrictedSse - difference) / df)
+  const p_durbin = chisqTail(durbin, endogenous), p_wu = fTail(wu, endogenous, df)
+  const returned = { durbin, p_durbin, wu, p_wu, df: endogenous, wudf_r: df }
+  return { title: 'Tests of endogeneity', headers: ['Test', 'Statistic', 'df', 'Residual df', 'p'],
+    rows: [['Durbin', durbin, endogenous, null, p_durbin], ['Wu–Hausman', wu, endogenous, df, p_wu]], numeric: returned, returned }
 }

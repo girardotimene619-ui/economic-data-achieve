@@ -1,4 +1,4 @@
-import { assertNew, compare, isString, sortedData, storeValue, varlist, type Data, type Value } from './dataset'
+import { absentValue, assertNew, numericMissing, compare, isString, sortedData, storeValue, varlist, type Data, type Value } from './dataset'
 import type { Obs } from './expression'
 import { allowOptions, Cursor, type Command } from './syntax'
 
@@ -9,7 +9,7 @@ export function isid(data: Data, command: Command) {
   const seen = new Set<string>()
   for (const row of data.rows) {
     const parts = keys.map(key => row[key])
-    if (!command.options.has('missok') && parts.some(value => value === null || value === '')) throw new Error('isid 键包含缺失值。')
+    if (!command.options.has('missok') && parts.some(absentValue)) throw new Error('isid 键包含缺失值。')
     const key = JSON.stringify(parts)
     if (seen.has(key)) throw new Error('isid 键不能唯一识别观测。')
     seen.add(key)
@@ -27,6 +27,7 @@ export function recode(data: Data, command: Command, sample: Obs[]) {
   if (cols.some(col => isString(data.variables[col]))) throw new Error('recode 需要数值变量。')
   const args = new Cursor(command.arguments.slice(start))
   const rules: { matches: (value: Value) => boolean; value: Value }[] = []
+  const labels = Object.create(null) as Record<string, string>
   const special = new Set<string>()
   function number(): number | null {
     if (args.accept('.')) return null
@@ -45,7 +46,7 @@ export function recode(data: Data, command: Command, sample: Obs[]) {
         const key = token === '*' ? 'else' : token
         if (tests.length || special.has(key)) throw new Error('recode 特殊规则不能重复或与其他匹配值混用。')
         special.add(key)
-        tests.push(value => key === 'else' || (key === 'missing' ? value === null : value !== null))
+        tests.push(value => key === 'else' || (key === 'missing' ? numericMissing(value) : !numericMissing(value)))
         args.expect('=')
         break
       }
@@ -63,6 +64,12 @@ export function recode(data: Data, command: Command, sample: Obs[]) {
     }
     if (!tests.length) throw new Error('recode 规则缺少匹配值。')
     const value = number()
+    if (args.peek()?.kind === 'string') {
+      const label = args.take().text
+      if (value === null || !Number.isInteger(value) || value < -2147483647 || value > 2147483620 ||
+        Object.hasOwn(labels, value) || label.includes(String.fromCharCode(0))) throw new Error('recode 值标签需要唯一且有效的整数代码。')
+      labels[value] = label
+    }
     args.expect(')')
     rules.push({ matches: cell => tests.some(test => test(cell)), value })
   }
@@ -76,6 +83,7 @@ export function recode(data: Data, command: Command, sample: Obs[]) {
   if (destinations && (destinations.length !== cols.length || new Set(destinations).size !== destinations.length)) {
     throw new Error('generate() 需要与源变量数一致且互不重复的变量名。')
   }
+  if (Object.keys(labels).length && !destinations) throw new Error('当前 recode 值标签需要 generate()。')
   for (const [index, col] of cols.entries()) {
     const source = data.variables[col]
     const values = sample.map(obs => {
@@ -88,7 +96,18 @@ export function recode(data: Data, command: Command, sample: Obs[]) {
     if (values.some(value => {
       try { return storeValue(value, type) !== value } catch { return true }
     })) type = 'double'
-    if (destinations) data.variables.push({ name: destinations[index], type, label: 'RECODE of ' + source.name })
+    if (destinations) {
+      const name = destinations[index]
+      const field: Data['variables'][number] = { name, type, label: 'RECODE of ' + source.name }
+      if (Object.keys(labels).length) {
+        const definitions = data.valueLabels ??= {}
+        if (Object.hasOwn(definitions, name)) throw new Error('recode 目标同名值标签已存在。')
+        Object.defineProperty(definitions, name, { value: { ...labels }, enumerable: true, configurable: true, writable: true })
+        field.valueLabel = name
+        field.labels = definitions[name]
+      }
+      data.variables.push(field)
+    }
     else {
       if (data.time?.time === source.name || data.time?.panel === source.name) throw new Error('请先清除时间或面板声明，然后重编码声明变量。')
       data.variables[col] = { ...source, type }
